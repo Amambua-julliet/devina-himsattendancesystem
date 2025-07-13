@@ -9,6 +9,7 @@ import TeacherDashboard from "@/components/teacher-dashboard"
 import AttendanceMonitorDashboard from "@/components/attendance-monitor-dashboard"
 import ClassDelegateDashboard from "@/components/class-delegate-dashboard"
 import LoginForm from "@/components/login-form"
+import SignupForm from "@/components/signup-form"
 
 // Mock user data - in real app, this would come from Firebase Auth
 const mockUsers = {
@@ -44,6 +45,7 @@ const mockUsers = {
 export default function AttendanceSystem() {
   const [currentUser, setCurrentUser] = useState(null)
   const [currentTime, setCurrentTime] = useState(new Date())
+  const [showSignup, setShowSignup] = useState(false)
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -60,8 +62,27 @@ export default function AttendanceSystem() {
     setCurrentUser(null)
   }
 
+  const handleSignup = (userData: any) => {
+    // In a real app, this would save to Firebase
+    console.log("New user registered:", userData)
+    // For demo, automatically log them in
+    const mockUser = {
+      id: userData.id,
+      name: `${userData.firstName} ${userData.lastName}`,
+      role: userData.role,
+      email: userData.email,
+      department: userData.department,
+      school: userData.school,
+      class: userData.class,
+    }
+    setCurrentUser(mockUser)
+  }
+
   if (!currentUser) {
-    return <LoginForm onLogin={handleLogin} />
+    if (showSignup) {
+      return <SignupForm onSignup={handleSignup} onBackToLogin={() => setShowSignup(false)} />
+    }
+    return <LoginForm onLogin={handleLogin} onShowSignup={() => setShowSignup(true)} />
   }
 
   const renderDashboard = () => {

@@ -17,9 +17,9 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Building, Users, GraduationCap, Plus, Edit, Trash2, Calendar } from "lucide-react"
-// Add import for charts at the top
+import { Building, Users, GraduationCap, Plus, Edit, Trash2, Calendar, BarChart3Icon as Diagram3 } from "lucide-react"
 import AttendanceCharts from "@/components/attendance-charts"
+import UseCaseDiagram from "@/components/use-case-diagram"
 
 interface AdminDashboardProps {
   user: any
@@ -123,7 +123,7 @@ export default function AdminDashboard({ user }: AdminDashboardProps) {
 
       {/* Management Tabs */}
       <Tabs defaultValue="schools" className="space-y-4">
-        <TabsList className="grid w-full grid-cols-5 bg-blue-50 border border-blue-200">
+        <TabsList className="grid w-full grid-cols-6 bg-blue-50 border border-blue-200">
           <TabsTrigger value="schools" className="data-[state=active]:bg-blue-600 data-[state=active]:text-white">
             Schools
           </TabsTrigger>
@@ -139,7 +139,16 @@ export default function AdminDashboard({ user }: AdminDashboardProps) {
           <TabsTrigger value="semesters" className="data-[state=active]:bg-blue-600 data-[state=active]:text-white">
             Semesters
           </TabsTrigger>
+          <TabsTrigger value="usecase" className="data-[state=active]:bg-blue-600 data-[state=active]:text-white">
+            <Diagram3 className="h-4 w-4 mr-1" />
+            Use Cases
+          </TabsTrigger>
         </TabsList>
+
+        {/* Use Case Diagram Tab */}
+        <TabsContent value="usecase" className="space-y-4">
+          <UseCaseDiagram />
+        </TabsContent>
 
         {/* Schools Tab */}
         <TabsContent value="schools" className="space-y-4">

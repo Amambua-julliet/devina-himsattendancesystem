@@ -5,120 +5,119 @@ import { ChartContainer, ChartTooltip, ChartTooltipContent } from "@/components/
 import {
   Bar,
   BarChart,
-  Line,
-  LineChart,
+  Area,
+  AreaChart,
   Pie,
   PieChart,
-  Cell,
+  Line,
+  LineChart,
+  ResponsiveContainer,
   XAxis,
   YAxis,
   CartesianGrid,
-  ResponsiveContainer,
-  Area,
-  AreaChart,
+  Cell,
 } from "recharts"
 
-// Sample data for charts
-const weeklyAttendanceData = [
-  { day: "Mon", students: 85, teachers: 95, total: 90 },
-  { day: "Tue", students: 88, teachers: 92, total: 90 },
-  { day: "Wed", students: 82, teachers: 98, total: 90 },
-  { day: "Thu", students: 90, teachers: 94, total: 92 },
-  { day: "Fri", students: 87, teachers: 96, total: 91.5 },
-]
-
-const monthlyTrendData = [
-  { month: "Jan", rate: 88 },
-  { month: "Feb", rate: 92 },
-  { month: "Mar", rate: 85 },
-  { month: "Apr", rate: 94 },
-  { month: "May", rate: 91 },
-  { month: "Jun", rate: 89 },
-]
-
-const departmentAttendanceData = [
-  { department: "Computer Science", students: 340, present: 315, rate: 92.6 },
-  { department: "Electrical Eng", students: 280, present: 252, rate: 90.0 },
-  { department: "Mechanical Eng", students: 320, present: 288, rate: 90.0 },
-  { department: "Civil Eng", students: 290, present: 261, rate: 90.0 },
-]
-
-const attendanceDistributionData = [
-  { name: "Present", value: 85, color: "#3b82f6" },
-  { name: "Absent", value: 10, color: "#ef4444" },
-  { name: "Late", value: 5, color: "#f59e0b" },
-]
-
-const dailyAttendanceData = [
-  { time: "08:00", students: 45 },
-  { time: "09:00", students: 120 },
-  { time: "10:00", students: 180 },
-  { time: "11:00", students: 220 },
-  { time: "12:00", students: 190 },
-  { time: "13:00", students: 160 },
-  { time: "14:00", students: 200 },
-  { time: "15:00", students: 170 },
-  { time: "16:00", students: 140 },
-  { time: "17:00", students: 80 },
-]
-
 interface AttendanceChartsProps {
-  userRole?: string
+  userRole: string
 }
 
-export default function AttendanceCharts({ userRole = "admin" }: AttendanceChartsProps) {
+export default function AttendanceCharts({ userRole }: AttendanceChartsProps) {
+  // Sample data for different chart types
+  const weeklyAttendanceData = [
+    { day: "Mon", students: 85, teachers: 95 },
+    { day: "Tue", students: 92, teachers: 98 },
+    { day: "Wed", students: 78, teachers: 89 },
+    { day: "Thu", students: 88, teachers: 94 },
+    { day: "Fri", students: 82, teachers: 91 },
+  ]
+
+  const monthlyTrendData = [
+    { month: "Aug", attendance: 88 },
+    { month: "Sep", attendance: 92 },
+    { month: "Oct", attendance: 85 },
+    { month: "Nov", attendance: 90 },
+    { month: "Dec", attendance: 87 },
+    { month: "Jan", attendance: 93 },
+  ]
+
+  const departmentData = [
+    { department: "Computer Science", rate: 94 },
+    { department: "Electrical Eng", rate: 89 },
+    { department: "Mechanical Eng", rate: 91 },
+    { department: "Civil Eng", rate: 87 },
+  ]
+
+  const attendanceDistribution = [
+    { name: "Present", value: 85, color: "#22c55e" },
+    { name: "Absent", value: 12, color: "#ef4444" },
+    { name: "Late", value: 3, color: "#f59e0b" },
+  ]
+
+  const dailyActivityData = [
+    { time: "8:00", activity: 15 },
+    { time: "9:00", activity: 45 },
+    { time: "10:00", activity: 78 },
+    { time: "11:00", activity: 92 },
+    { time: "12:00", activity: 65 },
+    { time: "13:00", activity: 38 },
+    { time: "14:00", activity: 82 },
+    { time: "15:00", activity: 88 },
+    { time: "16:00", activity: 72 },
+    { time: "17:00", activity: 45 },
+  ]
+
+  const chartConfig = {
+    students: {
+      label: "Students",
+      color: "#3b82f6",
+    },
+    teachers: {
+      label: "Teachers",
+      color: "#10b981",
+    },
+    attendance: {
+      label: "Attendance Rate",
+      color: "#6366f1",
+    },
+    activity: {
+      label: "Activity Level",
+      color: "#8b5cf6",
+    },
+  }
+
   return (
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-      {/* Weekly Attendance Overview */}
+      {/* Weekly Attendance Bar Chart */}
       <Card className="shadow-lg border-blue-100">
-        <CardHeader className="bg-gradient-to-r from-blue-50 to-blue-100 border-b border-blue-200">
-          <CardTitle className="text-blue-900">Weekly Attendance Overview</CardTitle>
-          <CardDescription className="text-blue-700">Student and teacher attendance rates this week</CardDescription>
+        <CardHeader>
+          <CardTitle className="text-blue-900">Weekly Attendance Rates</CardTitle>
+          <CardDescription className="text-blue-700">Student vs Teacher attendance by day</CardDescription>
         </CardHeader>
-        <CardContent className="p-6">
-          <ChartContainer
-            config={{
-              students: {
-                label: "Students",
-                color: "#3b82f6",
-              },
-              teachers: {
-                label: "Teachers",
-                color: "#1d4ed8",
-              },
-            }}
-            className="h-[300px]"
-          >
+        <CardContent>
+          <ChartContainer config={chartConfig} className="h-[300px]">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={weeklyAttendanceData}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
                 <XAxis dataKey="day" stroke="#64748b" />
                 <YAxis stroke="#64748b" />
                 <ChartTooltip content={<ChartTooltipContent />} />
-                <Bar dataKey="students" fill="var(--color-students)" radius={[4, 4, 0, 0]} />
-                <Bar dataKey="teachers" fill="var(--color-teachers)" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="students" fill="#3b82f6" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="teachers" fill="#10b981" radius={[4, 4, 0, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </ChartContainer>
         </CardContent>
       </Card>
 
-      {/* Monthly Trend */}
+      {/* Monthly Trend Area Chart */}
       <Card className="shadow-lg border-blue-100">
-        <CardHeader className="bg-gradient-to-r from-blue-50 to-blue-100 border-b border-blue-200">
-          <CardTitle className="text-blue-900">Monthly Attendance Trend</CardTitle>
-          <CardDescription className="text-blue-700">Overall attendance rate over the past 6 months</CardDescription>
+        <CardHeader>
+          <CardTitle className="text-blue-900">6-Month Attendance Trend</CardTitle>
+          <CardDescription className="text-blue-700">Overall attendance rate over time</CardDescription>
         </CardHeader>
-        <CardContent className="p-6">
-          <ChartContainer
-            config={{
-              rate: {
-                label: "Attendance Rate",
-                color: "#3b82f6",
-              },
-            }}
-            className="h-[300px]"
-          >
+        <CardContent>
+          <ChartContainer config={chartConfig} className="h-[300px]">
             <ResponsiveContainer width="100%" height="100%">
               <AreaChart data={monthlyTrendData}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
@@ -127,83 +126,64 @@ export default function AttendanceCharts({ userRole = "admin" }: AttendanceChart
                 <ChartTooltip content={<ChartTooltipContent />} />
                 <Area
                   type="monotone"
-                  dataKey="rate"
-                  stroke="var(--color-rate)"
-                  fill="var(--color-rate)"
-                  fillOpacity={0.3}
-                  strokeWidth={3}
+                  dataKey="attendance"
+                  stroke="#6366f1"
+                  fill="url(#attendanceGradient)"
+                  strokeWidth={2}
                 />
+                <defs>
+                  <linearGradient id="attendanceGradient" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="5%" stopColor="#6366f1" stopOpacity={0.3} />
+                    <stop offset="95%" stopColor="#6366f1" stopOpacity={0.1} />
+                  </linearGradient>
+                </defs>
               </AreaChart>
             </ResponsiveContainer>
           </ChartContainer>
         </CardContent>
       </Card>
 
-      {/* Department Comparison */}
+      {/* Department Comparison Horizontal Bar Chart */}
       <Card className="shadow-lg border-blue-100">
-        <CardHeader className="bg-gradient-to-r from-blue-50 to-blue-100 border-b border-blue-200">
-          <CardTitle className="text-blue-900">Department Attendance Comparison</CardTitle>
-          <CardDescription className="text-blue-700">Attendance rates across different departments</CardDescription>
+        <CardHeader>
+          <CardTitle className="text-blue-900">Department Comparison</CardTitle>
+          <CardDescription className="text-blue-700">Attendance rates by department</CardDescription>
         </CardHeader>
-        <CardContent className="p-6">
-          <ChartContainer
-            config={{
-              rate: {
-                label: "Attendance Rate",
-                color: "#3b82f6",
-              },
-            }}
-            className="h-[300px]"
-          >
+        <CardContent>
+          <ChartContainer config={chartConfig} className="h-[300px]">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={departmentAttendanceData} layout="horizontal">
+              <BarChart data={departmentData} layout="horizontal">
                 <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                <XAxis type="number" domain={[80, 100]} stroke="#64748b" />
-                <YAxis dataKey="department" type="category" width={100} stroke="#64748b" />
+                <XAxis type="number" stroke="#64748b" />
+                <YAxis dataKey="department" type="category" stroke="#64748b" width={100} />
                 <ChartTooltip content={<ChartTooltipContent />} />
-                <Bar dataKey="rate" fill="var(--color-rate)" radius={[0, 4, 4, 0]} />
+                <Bar dataKey="rate" fill="#3b82f6" radius={[0, 4, 4, 0]} />
               </BarChart>
             </ResponsiveContainer>
           </ChartContainer>
         </CardContent>
       </Card>
 
-      {/* Attendance Distribution */}
+      {/* Attendance Distribution Pie Chart */}
       <Card className="shadow-lg border-blue-100">
-        <CardHeader className="bg-gradient-to-r from-blue-50 to-blue-100 border-b border-blue-200">
-          <CardTitle className="text-blue-900">Today's Attendance Distribution</CardTitle>
-          <CardDescription className="text-blue-700">Breakdown of student attendance status</CardDescription>
+        <CardHeader>
+          <CardTitle className="text-blue-900">Attendance Distribution</CardTitle>
+          <CardDescription className="text-blue-700">Present, absent, and late breakdown</CardDescription>
         </CardHeader>
-        <CardContent className="p-6">
-          <ChartContainer
-            config={{
-              present: {
-                label: "Present",
-                color: "#3b82f6",
-              },
-              absent: {
-                label: "Absent",
-                color: "#ef4444",
-              },
-              late: {
-                label: "Late",
-                color: "#f59e0b",
-              },
-            }}
-            className="h-[300px]"
-          >
+        <CardContent>
+          <ChartContainer config={chartConfig} className="h-[300px]">
             <ResponsiveContainer width="100%" height="100%">
               <PieChart>
                 <Pie
-                  data={attendanceDistributionData}
+                  data={attendanceDistribution}
                   cx="50%"
                   cy="50%"
                   innerRadius={60}
-                  outerRadius={120}
+                  outerRadius={100}
                   paddingAngle={5}
                   dataKey="value"
                 >
-                  {attendanceDistributionData.map((entry, index) => (
+                  {attendanceDistribution.map((entry, index) => (
                     <Cell key={`cell-${index}`} fill={entry.color} />
                   ))}
                 </Pie>
@@ -211,12 +191,12 @@ export default function AttendanceCharts({ userRole = "admin" }: AttendanceChart
               </PieChart>
             </ResponsiveContainer>
           </ChartContainer>
-          <div className="flex justify-center space-x-6 mt-4">
-            {attendanceDistributionData.map((item) => (
-              <div key={item.name} className="flex items-center space-x-2">
-                <div className="w-3 h-3 rounded-full" style={{ backgroundColor: item.color }}></div>
-                <span className="text-sm font-medium">
-                  {item.name}: {item.value}%
+          <div className="flex justify-center space-x-4 mt-4">
+            {attendanceDistribution.map((entry, index) => (
+              <div key={index} className="flex items-center space-x-2">
+                <div className="w-3 h-3 rounded-full" style={{ backgroundColor: entry.color }} />
+                <span className="text-sm text-gray-600">
+                  {entry.name}: {entry.value}%
                 </span>
               </div>
             ))}
@@ -224,35 +204,27 @@ export default function AttendanceCharts({ userRole = "admin" }: AttendanceChart
         </CardContent>
       </Card>
 
-      {/* Daily Activity */}
-      <Card className="lg:col-span-2 shadow-lg border-blue-100">
-        <CardHeader className="bg-gradient-to-r from-blue-50 to-blue-100 border-b border-blue-200">
+      {/* Daily Activity Timeline - spans full width */}
+      <Card className="shadow-lg border-blue-100 lg:col-span-2">
+        <CardHeader>
           <CardTitle className="text-blue-900">Daily Activity Timeline</CardTitle>
-          <CardDescription className="text-blue-700">Student attendance throughout the day</CardDescription>
+          <CardDescription className="text-blue-700">Student activity levels throughout the day</CardDescription>
         </CardHeader>
-        <CardContent className="p-6">
-          <ChartContainer
-            config={{
-              students: {
-                label: "Active Students",
-                color: "#3b82f6",
-              },
-            }}
-            className="h-[300px]"
-          >
+        <CardContent>
+          <ChartContainer config={chartConfig} className="h-[300px]">
             <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={dailyAttendanceData}>
+              <LineChart data={dailyActivityData}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
                 <XAxis dataKey="time" stroke="#64748b" />
                 <YAxis stroke="#64748b" />
                 <ChartTooltip content={<ChartTooltipContent />} />
                 <Line
                   type="monotone"
-                  dataKey="students"
-                  stroke="var(--color-students)"
+                  dataKey="activity"
+                  stroke="#8b5cf6"
                   strokeWidth={3}
-                  dot={{ fill: "var(--color-students)", strokeWidth: 2, r: 6 }}
-                  activeDot={{ r: 8, stroke: "var(--color-students)", strokeWidth: 2 }}
+                  dot={{ fill: "#8b5cf6", strokeWidth: 2, r: 4 }}
+                  activeDot={{ r: 6, stroke: "#8b5cf6", strokeWidth: 2 }}
                 />
               </LineChart>
             </ResponsiveContainer>
