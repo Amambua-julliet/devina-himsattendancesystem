@@ -1,193 +1,119 @@
 import * as admin from "firebase-admin"
+import type { UserProfile } from "@/types/user"
+import { formatTimestampToDate } from "./firebase-firestore"
 
-// Check if Firebase Admin app is already initialized
+// Initialize Firebase Admin SDK
 if (!admin.apps.length) {
   try {
-    // Initialize Firebase Admin SDK
-    const serviceAccount = JSON.parse(process.env.NEXT_PUBLIC_FIREBASE_SERVICE_ACCOUNT_KEY as string)
-    const firebaseConfig = {
-      credential: admin.credential.cert(serviceAccount),
-      databaseURL: process.env.NEXT_PUBLIC_FIREBASE_DATABASE_URL,
+    const serviceAccountKey = process.env.FIREBASE_SERVICE_ACCOUNT_KEY
+    if (!serviceAccountKey) {
+      throw new Error("FIREBASE_SERVICE_ACCOUNT_KEY is not set.")
     }
-    admin.initializeApp(firebaseConfig)
-  } catch (error: any) {
-    console.error("Firebase Admin initialization error", error.stack)
+    const serviceAccount = JSON.parse(serviceAccountKey)
+
+    admin.initializeApp({
+      credential: admin.credential.cert(serviceAccount),
+      databaseURL: process.env.NEXT_PUBLIC_FIREBASE_DATABASE_URL, // Optional, if using Realtime Database
+    })
+  } catch (error) {
+    console.error("Firebase Admin initialization error", error)
+    // It's important to handle this error gracefully in a production environment.
+    // For development, you might want to throw to make it obvious.
+    throw new Error("Failed to initialize Firebase Admin SDK.")
   }
 }
 
 const adminAuth = admin.auth()
-const adminFirestore = admin.firestore()
+const adminDb = admin.firestore()
 
-// Define AdminResult interface
-interface AdminResult<T> {
-  success: boolean
-  data?: T | null
-  error?: string | null
-  users?: any[] | null
-  stats?: any | null
-}
-
-// Function to get all users
-export const getAllUsers = async (): Promise<AdminResult<any>> => {
+// Get user by UID using Admin SDK
+export async function getAdminUserProfile(uid: string): Promise<UserProfile | null> {
   try {
-    const listUsersResult = await adminAuth.listUsers()
-    const users = listUsersResult.users.map((userRecord) => ({
-      uid: userRecord.uid,
-      email: userRecord.email,
-      displayName: userRecord.displayName,
-      photoURL: userRecord.photoURL,
-      phoneNumber: userRecord.phoneNumber,
-      disabled: userRecord.disabled,
-      emailVerified: userRecord.emailVerified,
-      metadata: userRecord.metadata,
-    }))
-    return { success: true, users }
-  } catch (error: any) {
-    console.error("Error getting all users:", error)
-    return { success: false, error: error.message, users: null }
-  }
-}
+    const userRecord = await adminAuth.getUser(uid)
+    const userDoc = await adminDb.collection("users").doc(uid).get()
 
-// Function to get pending approvals
-export const getPendingApprovals = async (): Promise<AdminResult<any>> => {
-  try {
-    const usersRef = adminFirestore.collection("users")
-    const snapshot = await usersRef.where("isApproved", "==", false).get()
-    const users = snapshot.docs.map((doc) => ({
-      id: doc.id,
-      ...doc.data(),
-    }))
-    return { success: true, users }
-  } catch (error: any) {
-    console.error("Error getting pending approvals:", error)
-    return { success: false, error: error.message, users: null }
-  }
-}
-
-// Function to approve a user
-export const approveUser = async (userId: string): Promise<AdminResult<null>> => {
-  try {
-    await adminFirestore.collection("users").doc(userId).update({ isApproved: true })
-    return { success: true, error: null }
-  } catch (error: any) {
-    console.error("Error approving user:", error)
-    return { success: false, error: error.message }
-  }
-}
-
-// Function to reject a user
-export const rejectUser = async (userId: string): Promise<AdminResult<null>> => {
-  try {
-    await adminFirestore.collection("users").doc(userId).update({ isActive: false })
-    return { success: true, error: null }
-  } catch (error: any) {
-    console.error("Error rejecting user:", error)
-    return { success: false, error: error.message }
-  }
-}
-
-// Function to deactivate a user
-export const deactivateUser = async (userId: string): Promise<AdminResult<null>> => {
-  try {
-    await adminFirestore.collection("users").doc(userId).update({ isActive: false })
-    return { success: true, error: null }
-  } catch (error: any) {
-    console.error("Error deactivating user:", error)
-    return { success: false, error: error.message }
-  }
-}
-
-// Function to reactivate a user
-export const reactivateUser = async (userId: string): Promise<AdminResult<null>> => {
-  try {
-    await adminFirestore.collection("users").doc(userId).update({ isActive: true })
-    return { success: true, error: null }
-  } catch (error: any) {
-    console.error("Error reactivating user:", error)
-    return { success: false, error: error.message }
-  }
-}
-
-// Function to change a user's role
-export const changeUserRole = async (userId: string, newRole: string): Promise<AdminResult<null>> => {
-  try {
-    await adminFirestore.collection("users").doc(userId).update({ role: newRole })
-    return { success: true, error: null }
-  } catch (error: any) {
-    console.error("Error changing user role:", error)
-    return { success: false, error: error.message }
-  }
-}
-
-// Function to get dashboard statistics
-export const getDashboardStats = async (): Promise<AdminResult<any>> => {
-  try {
-    const usersSnapshot = await adminFirestore.collection("users").get()
-    const totalUsers = usersSnapshot.size
-
-    const pendingApprovalsSnapshot = await adminFirestore.collection("users").where("isApproved", "==", false).get()
-    const pendingApprovals = pendingApprovalsSnapshot.size
-
-    const schoolsSnapshot = await adminFirestore.collection("schools").get()
-    const totalSchools = schoolsSnapshot.size
-
-    const departmentsSnapshot = await adminFirestore.collection("departments").get()
-    const totalDepartments = departmentsSnapshot.size
-
-    const coursesSnapshot = await adminFirestore.collection("courses").get()
-    const totalCourses = coursesSnapshot.size
-
-    const teachersSnapshot = await adminFirestore.collection("users").where("role", "==", "teacher").get()
-    const totalTeachers = teachersSnapshot.size
-
-    const studentsSnapshot = await adminFirestore.collection("users").where("role", "==", "student").get()
-    const totalStudents = studentsSnapshot.size
-
-    // Today's attendance
-    const today = new Date()
-    const startOfDay = new Date(today.getFullYear(), today.getMonth(), today.getDate())
-    const endOfDay = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 1)
-
-    const attendanceSnapshot = await adminFirestore
-      .collection("attendance")
-      .where("timestamp", ">=", startOfDay)
-      .where("timestamp", "<", endOfDay)
-      .get()
-
-    const totalAttendance = attendanceSnapshot.size
-    let presentCount = 0
-    let absentCount = 0
-
-    attendanceSnapshot.forEach((doc) => {
-      const attendanceData = doc.data()
-      if (attendanceData.status === "present") {
-        presentCount++
-      } else if (attendanceData.status === "absent") {
-        absentCount++
+    if (userDoc.exists) {
+      const data = userDoc.data() as Omit<UserProfile, "createdAt" | "updatedAt"> & {
+        createdAt: admin.firestore.Timestamp
+        updatedAt: admin.firestore.Timestamp
       }
-    })
+      return {
+        uid: userRecord.uid,
+        email: userRecord.email!,
+        displayName: userRecord.displayName || null,
+        photoURL: userRecord.photoURL || null,
+        role: data.role,
+        schoolId: data.schoolId,
+        departmentId: data.departmentId,
+        courseIds: data.courseIds,
+        createdAt: formatTimestampToDate(data.createdAt),
+        updatedAt: formatTimestampToDate(data.updatedAt),
+      } as UserProfile
+    }
+    return null
+  } catch (error) {
+    console.error("Error fetching admin user profile:", error)
+    return null
+  }
+}
 
-    const attendanceRate = totalAttendance > 0 ? ((presentCount / totalAttendance) * 100).toFixed(2) : "0.00"
+// Update user role using Admin SDK
+export async function updateAdminUserRole(uid: string, role: UserProfile["role"]): Promise<void> {
+  try {
+    await adminDb.collection("users").doc(uid).update({ role, updatedAt: admin.firestore.FieldValue.serverTimestamp() })
+  } catch (error) {
+    console.error("Error updating user role:", error)
+    throw error
+  }
+}
 
-    const stats = {
-      totalUsers,
-      pendingApprovals,
-      totalSchools,
-      totalDepartments,
-      totalCourses,
-      totalTeachers,
-      totalStudents,
-      todayAttendance: {
-        present: presentCount,
-        absent: absentCount,
-        total: totalAttendance,
-        rate: attendanceRate,
-      },
+// Delete user using Admin SDK
+export async function deleteAdminUser(uid: string): Promise<void> {
+  try {
+    await adminAuth.deleteUser(uid)
+    await adminDb.collection("users").doc(uid).delete()
+  } catch (error) {
+    console.error("Error deleting user:", error)
+    throw error
+  }
+}
+
+// List all users (for admin dashboard)
+export async function listAllUsers(nextPageToken?: string): Promise<{ users: UserProfile[]; nextPageToken?: string }> {
+  try {
+    const listUsersResult = await adminAuth.listUsers(1000, nextPageToken) // Max 1000 users per call
+    const userProfiles: UserProfile[] = []
+
+    for (const userRecord of listUsersResult.users) {
+      const userDoc = await adminDb.collection("users").doc(userRecord.uid).get()
+      if (userDoc.exists) {
+        const data = userDoc.data() as Omit<UserProfile, "createdAt" | "updatedAt"> & {
+          createdAt: admin.firestore.Timestamp
+          updatedAt: admin.firestore.Timestamp
+        }
+        userProfiles.push({
+          uid: userRecord.uid,
+          email: userRecord.email!,
+          displayName: userRecord.displayName || null,
+          photoURL: userRecord.photoURL || null,
+          role: data.role,
+          schoolId: data.schoolId,
+          departmentId: data.departmentId,
+          courseIds: data.courseIds,
+          createdAt: formatTimestampToDate(data.createdAt),
+          updatedAt: formatTimestampToDate(data.updatedAt),
+        } as UserProfile)
+      }
     }
 
-    return { success: true, stats }
-  } catch (error: any) {
-    console.error("Error getting dashboard statistics:", error)
-    return { success: false, error: error.message, stats: null }
+    return {
+      users: userProfiles,
+      nextPageToken: listUsersResult.pageToken,
+    }
+  } catch (error) {
+    console.error("Error listing users:", error)
+    throw error
   }
 }
+
+export { adminAuth, adminDb }

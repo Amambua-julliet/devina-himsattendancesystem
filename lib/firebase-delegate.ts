@@ -1,74 +1,99 @@
-// lib/firebase-delegate.ts
-import { collection, query, where, getDocs, doc, getDoc } from "firebase/firestore"
+import { collection, query, where, getDocs, type Timestamp } from "firebase/firestore"
 import { db } from "./firebase-config"
-import type { Class, AttendanceRecord, UserProfile } from "@/types/user"
-import { convertTimestamps } from "./firebase-firestore" // Import the helper
+import type { Course, AttendanceRecord, UserProfile } from "@/types/user"
+import { formatTimestampToDate, addAttendanceRecord } from "./firebase-firestore"
 
-// Get the class represented by the delegate
-export async function getDelegateClass(classId: string): Promise<{ success: boolean; data?: Class; error?: string }> {
-  try {
-    const docRef = doc(db, "classes", classId)
-    const docSnap = await getDoc(docRef)
-    if (docSnap.exists()) {
-      return { success: true, data: { id: docSnap.id, ...convertTimestamps(docSnap.data()) } as Class }
-    } else {
-      return { success: false, error: "Class not found for delegate." }
+// Get courses where the delegate is enrolled as a student
+export async function getDelegateCourses(studentId: string): Promise<Course[]> {
+  const q = query(collection(db, "courses"), where("students", "array-contains", studentId))
+  const querySnapshot = await getDocs(q)
+  const courses = querySnapshot.docs.map((doc) => {
+    const data = doc.data() as Omit<Course, "createdAt" | "updatedAt"> & {
+      createdAt: Timestamp
+      updatedAt: Timestamp
     }
-  } catch (error: any) {
-    console.error("Error fetching delegate's class:", error)
-    return { success: false, error: error.message }
-  }
+    return {
+      id: doc.id,
+      ...data,
+      createdAt: formatTimestampToDate(data.createdAt),
+      updatedAt: formatTimestampToDate(data.updatedAt),
+    } as Course
+  })
+  return courses
 }
 
-// Get students in the delegate's class
-export async function getStudentsInDelegateClass(
-  classId: string,
-): Promise<{ success: boolean; data?: UserProfile[]; error?: string }> {
-  try {
-    const classDocRef = doc(db, "classes", classId)
-    const classDocSnap = await getDoc(classDocRef)
+// Get students in the same course as the delegate
+export async function getPeersInCourse(courseId: string, delegateId: string): Promise<UserProfile[]> {
+  const courseDoc = await getDocs(query(collection(db, "courses"), where("__name__", "==", courseId)))
+  if (courseDoc.empty) {
+    return []
+  }
+  const courseData = courseDoc.docs[0].data() as Course
+  const studentUids = courseData.students || []
 
-    if (!classDocSnap.exists()) {
-      return { success: false, error: "Class not found." }
-    }
+  if (studentUids.length === 0) {
+    return []
+  }
 
-    const classData = convertTimestamps(classDocSnap.data()) as Class
-    if (!classData.students || classData.students.length === 0) {
-      return { success: true, data: [] }
-    }
+  // Filter out the delegate themselves
+  const peerUids = studentUids.filter((uid) => uid !== delegateId)
 
-    const q = query(collection(db, "users"), where("uid", "in", classData.students))
+  if (peerUids.length === 0) {
+    return []
+  }
+
+  // Firestore `in` query has a limit of 10
+  const peerProfiles: UserProfile[] = []
+  const chunkSize = 10
+  for (let i = 0; i < peerUids.length; i += chunkSize) {
+    const chunk = peerUids.slice(i, i + chunkSize)
+    const q = query(collection(db, "users"), where("uid", "in", chunk))
     const querySnapshot = await getDocs(q)
-    const students = querySnapshot.docs.map((doc) => ({ id: doc.id, ...convertTimestamps(doc.data()) }) as UserProfile)
-    return { success: true, data: students }
-  } catch (error: any) {
-    console.error("Error fetching students in delegate's class:", error)
-    return { success: false, error: error.message }
+    querySnapshot.docs.forEach((doc) => {
+      const data = doc.data() as Omit<UserProfile, "createdAt" | "updatedAt"> & {
+        createdAt: Timestamp
+        updatedAt: Timestamp
+      }
+      peerProfiles.push({
+        uid: doc.id,
+        ...data,
+        createdAt: formatTimestampToDate(data.createdAt),
+        updatedAt: formatTimestampToDate(data.updatedAt),
+      } as UserProfile)
+    })
   }
+
+  return peerProfiles
 }
 
-// Get attendance records for the delegate's class on a specific date
-export async function getDelegateClassAttendanceOnDate(
-  classId: string,
+// Record attendance for a peer in a course (delegate can do this)
+export async function recordPeerAttendance(
+  studentId: string,
+  courseId: string,
   date: Date,
-): Promise<{ success: boolean; data?: AttendanceRecord[]; error?: string }> {
-  try {
-    const startOfDay = new Date(date.setHours(0, 0, 0, 0))
-    const endOfDay = new Date(date.setHours(23, 59, 59, 999))
+  status: "present" | "absent" | "late" | "excused",
+  recordedBy: string, // Delegate's UID
+): Promise<AttendanceRecord> {
+  return addAttendanceRecord(studentId, courseId, date, status, recordedBy)
+}
 
-    const q = query(
-      collection(db, "attendanceRecords"),
-      where("classId", "==", classId),
-      where("date", ">=", startOfDay),
-      where("date", "<=", endOfDay),
-    )
-    const querySnapshot = await getDocs(q)
-    const records = querySnapshot.docs.map(
-      (doc) => ({ id: doc.id, ...convertTimestamps(doc.data()) }) as AttendanceRecord,
-    )
-    return { success: true, data: records }
-  } catch (error: any) {
-    console.error("Error fetching delegate class attendance on date:", error)
-    return { success: false, error: error.message }
-  }
+// Get attendance records for a specific course (delegate can view)
+export async function getCourseAttendanceRecordsDelegate(courseId: string): Promise<AttendanceRecord[]> {
+  const q = query(collection(db, "attendance"), where("courseId", "==", courseId))
+  const querySnapshot = await getDocs(q)
+  const records = querySnapshot.docs.map((doc) => {
+    const data = doc.data() as Omit<AttendanceRecord, "createdAt" | "updatedAt" | "date"> & {
+      createdAt: Timestamp
+      updatedAt: Timestamp
+      date: Timestamp
+    }
+    return {
+      id: doc.id,
+      ...data,
+      date: formatTimestampToDate(data.date),
+      createdAt: formatTimestampToDate(data.createdAt),
+      updatedAt: formatTimestampToDate(data.updatedAt),
+    } as AttendanceRecord
+  })
+  return records
 }

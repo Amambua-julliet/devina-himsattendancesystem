@@ -1,30 +1,86 @@
-# Attendance system design
+# Attendance System
 
-*Automatically synced with your [v0.dev](https://v0.dev) deployments*
+This is an attendance management system built with Next.js, React, and Firebase.
 
-[![Deployed on Vercel](https://img.shields.io/badge/Deployed%20on-Vercel-black?style=for-the-badge&logo=vercel)](https://vercel.com/devinambianda-gmailcoms-projects/v0-attendance-system-design)
-[![Built with v0](https://img.shields.io/badge/Built%20with-v0.dev-black?style=for-the-badge)](https://v0.dev/chat/projects/gQnQmzaqyts)
+## Features
 
-## Overview
+- User authentication (Sign up, Login)
+- Role-based dashboards (Admin, Teacher, Attendance Monitor, Class Delegate)
+- Admin functionalities:
+  - User management
+  - School management
+  - Department management
+  - Course management
+- Teacher functionalities:
+  - Record attendance
+  - View course attendance
+- Attendance Monitor functionalities:
+  - View overall attendance
+- Class Delegate functionalities:
+  - View class attendance
 
-This repository will stay in sync with your deployed chats on [v0.dev](https://v0.dev).
-Any changes you make to your deployed app will be automatically pushed to this repository from [v0.dev](https://v0.dev).
+## Setup
 
-## Deployment
+### 1. Environment Variables
 
-Your project is live at:
+Create a `.env.local` file in the root of your project and add your Firebase configuration:
 
-**[https://vercel.com/devinambianda-gmailcoms-projects/v0-attendance-system-design](https://vercel.com/devinambianda-gmailcoms-projects/v0-attendance-system-design)**
+\`\`\`
+NEXT_PUBLIC_FIREBASE_API_KEY="YOUR_FIREBASE_API_KEY"
+NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN="YOUR_FIREBASE_AUTH_DOMAIN"
+NEXT_PUBLIC_FIREBASE_PROJECT_ID="YOUR_FIREBASE_PROJECT_ID"
+NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET="YOUR_FIREBASE_STORAGE_BUCKET"
+NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID="YOUR_FIREBASE_MESSAGING_SENDER_ID"
+NEXT_PUBLIC_FIREBASE_APP_ID="YOUR_FIREBASE_APP_ID"
+NEXT_PUBLIC_FIREBASE_MEASUREMENT_ID="YOUR_FIREBASE_MEASUREMENT_ID"
+NEXT_PUBLIC_FIREBASE_DATABASE_URL="YOUR_FIREBASE_DATABASE_URL" # Only if using Realtime Database
 
-## Build your app
+# Firebase Admin SDK Configuration (Server-side only)
+# IMPORTANT: Replace newlines (\n) with \\n if pasting directly into a single line
+FIREBASE_SERVICE_ACCOUNT_KEY='{"type": "service_account", "project_id": "...", "private_key_id": "...", "private_key": "-----BEGIN PRIVATE KEY-----\\nYOUR_PRIVATE_KEY_HERE\\n-----END PRIVATE KEY-----\\n", "client_email": "...", "client_id": "...", "auth_uri": "...", "token_uri": "...", "auth_provider_x509_cert_url": "...", "client_x509_cert_url": "...", "universe_domain": "..."}'
+\`\`\`
 
-Continue building your app on:
+### 2. Install Dependencies
 
-**[https://v0.dev/chat/projects/gQnQmzaqyts](https://v0.dev/chat/projects/gQnQmzaqyts)**
+\`\`\`bash
+npm install
+# or
+yarn install
+\`\`\`
 
-## How It Works
+### 3. Run the Development Server
 
-1. Create and modify your project using [v0.dev](https://v0.dev)
-2. Deploy your chats from the v0 interface
-3. Changes are automatically pushed to this repository
-4. Vercel deploys the latest version from this repository
+\`\`\`bash
+npm run dev
+# or
+yarn dev
+\`\`\`
+
+Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+
+## Firebase Setup
+
+Ensure you have a Firebase project set up with:
+- **Authentication**: Email/Password enabled.
+- **Firestore Database**: In Native mode.
+- **Storage**: Enabled for file uploads (e.g., profile pictures).
+- **Firebase Admin SDK**: Configured for server-side operations using the `FIREBASE_SERVICE_ACCOUNT_KEY`.
+
+### Firestore Rules
+
+Make sure your `firestore.rules` are configured to allow read/write access based on your application's needs. A basic example is provided in `firestore.rules`.
+
+### Storage Rules
+
+Configure your `storage.rules` for secure file uploads. A basic example is provided in `storage.rules`.
+
+## Project Structure
+
+- `app/`: Next.js App Router pages and layouts.
+- `components/`: Reusable React components, including Shadcn UI components.
+- `lib/`: Utility functions and Firebase client/admin SDK configurations.
+- `types/`: TypeScript type definitions.
+- `public/`: Static assets.
+- `styles/`: Global CSS.
+- `hooks/`: Custom React hooks.
+\`\`\`

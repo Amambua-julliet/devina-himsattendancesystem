@@ -1,152 +1,83 @@
 "use client"
 
-import { useState, useEffect } from "react"
-import { Button } from "@/components/ui/button"
-import { Badge } from "@/components/ui/badge"
-import { GraduationCap } from "lucide-react"
-import AdminDashboard from "@/components/admin-dashboard"
-import TeacherDashboard from "@/components/teacher-dashboard"
-import AttendanceMonitorDashboard from "@/components/attendance-monitor-dashboard"
-import ClassDelegateDashboard from "@/components/class-delegate-dashboard"
-import LoginForm from "@/components/login-form"
-import SignupForm from "@/components/signup-form"
-import { redirect } from "next/navigation"
-import { cookies } from "next/headers"
+import { useEffect, useState } from "react"
+import { useRouter } from "next/navigation"
+import { onAuthChange } from "@/lib/firebase-auth"
+import { getUserProfileById } from "@/lib/firebase-firestore"
+import type { UserProfile } from "@/types/user"
+import { useToast } from "@/hooks/use-toast"
+import { Loader2 } from "lucide-react"
 
-// Mock user data - in real app, this would come from Firebase Auth
-const mockUsers = {
-  admin: {
-    id: "admin1",
-    name: "Dr. Sarah Johnson",
-    role: "admin",
-    email: "admin@university.edu",
-  },
-  teacher: {
-    id: "teacher1",
-    name: "Prof. Michael Chen",
-    role: "teacher",
-    email: "mchen@university.edu",
-    department: "Computer Science",
-    school: "School of Engineering",
-  },
-  monitor: {
-    id: "monitor1",
-    name: "Alice Williams",
-    role: "attendance_monitor",
-    email: "awilliams@university.edu",
-  },
-  delegate: {
-    id: "delegate1",
-    name: "John Smith",
-    role: "class_delegate",
-    email: "jsmith@student.university.edu",
-    class: "CS-2024-A",
-  },
-}
-
-export default async function AttendanceSystem() {
-  const cookieStore = cookies()
-  const session = cookieStore.get("__session") // Replace with your actual session cookie name if applicable
-
-  if (session) {
-    // If a session exists, redirect to the main dashboard
-    redirect("/dashboard")
-  } else {
-    // If no session, redirect to the login page
-    redirect("/login")
-  }
-
-  const [currentUser, setCurrentUser] = useState(null)
-  const [currentTime, setCurrentTime] = useState(new Date())
-  const [showSignup, setShowSignup] = useState(false)
+export default function HomePage() {
+  const router = useRouter()
+  const { toast } = useToast()
+  const [loading, setLoading] = useState(true)
 
   useEffect(() => {
-    const timer = setInterval(() => {
-      setCurrentTime(new Date())
-    }, 1000)
-    return () => clearInterval(timer)
-  }, [])
+    const unsubscribe = onAuthChange(async (user) => {
+      if (user) {
+        try {
+          const userProfile: UserProfile | null = await getUserProfileById(user.uid)
+          if (userProfile) {
+            // Redirect based on role
+            switch (userProfile.role) {
+              case "admin":
+                router.push("/dashboard?tab=overview")
+                break
+              case "teacher":
+                router.push("/dashboard?tab=record")
+                break
+              case "attendance_monitor":
+                router.push("/dashboard?tab=overview")
+                break
+              case "class_delegate":
+                router.push("/dashboard?tab=record")
+                break
+              case "student":
+                router.push("/dashboard") // Student dashboard
+                break
+              default:
+                router.push("/login") // Fallback
+                break
+            }
+          } else {
+            // User exists in Auth but not in Firestore, redirect to login to handle profile creation/sync
+            toast({
+              title: "Profile Missing",
+              description: "Your user profile could not be found. Please log in again.",
+              variant: "destructive",
+            })
+            router.push("/login")
+          }
+        } catch (error: any) {
+          console.error("Error fetching user profile:", error)
+          toast({
+            title: "Authentication Error",
+            description: error.message || "Failed to retrieve user profile. Please try again.",
+            variant: "destructive",
+          })
+          router.push("/login")
+        } finally {
+          setLoading(false)
+        }
+      } else {
+        // No user is logged in, redirect to login page
+        router.push("/login")
+        setLoading(false)
+      }
+    })
 
-  const handleLogin = (userType: string) => {
-    setCurrentUser(mockUsers[userType])
+    return () => unsubscribe() // Cleanup subscription on component unmount
+  }, [router, toast])
+
+  if (loading) {
+    return (
+      <div className="flex min-h-screen items-center justify-center">
+        <Loader2 className="h-8 w-8 animate-spin" />
+        <p className="ml-2">Loading...</p>
+      </div>
+    )
   }
 
-  const handleLogout = () => {
-    setCurrentUser(null)
-  }
-
-  const handleSignup = (userData: any) => {
-    // In a real app, this would save to Firebase
-    console.log("New user registered:", userData)
-    // For demo, automatically log them in
-    const mockUser = {
-      id: userData.id,
-      name: `${userData.firstName} ${userData.lastName}`,
-      role: userData.role,
-      email: userData.email,
-      department: userData.department,
-      school: userData.school,
-      class: userData.class,
-    }
-    setCurrentUser(mockUser)
-  }
-
-  if (!currentUser) {
-    if (showSignup) {
-      return <SignupForm onSignup={handleSignup} onBackToLogin={() => setShowSignup(false)} />
-    }
-    return <LoginForm onLogin={handleLogin} onShowSignup={() => setShowSignup(true)} />
-  }
-
-  const renderDashboard = () => {
-    switch (currentUser.role) {
-      case "admin":
-        return <AdminDashboard user={currentUser} />
-      case "teacher":
-        return <TeacherDashboard user={currentUser} />
-      case "attendance_monitor":
-        return <AttendanceMonitorDashboard user={currentUser} />
-      case "class_delegate":
-        return <ClassDelegateDashboard user={currentUser} />
-      default:
-        return <div>Invalid role</div>
-    }
-  }
-
-  return (
-    <div className="min-h-screen bg-gray-50">
-      {/* Header */}
-      <header className="bg-blue-600 shadow-lg border-b border-blue-700">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex justify-between items-center h-16">
-            <div className="flex items-center space-x-4">
-              <div className="flex items-center space-x-2">
-                <GraduationCap className="h-8 w-8 text-white" />
-                <h1 className="text-xl font-bold text-white">AttendanceHub</h1>
-              </div>
-              <Badge variant="secondary" className="capitalize bg-blue-100 text-blue-800 border-blue-200">
-                {currentUser.role.replace("_", " ")}
-              </Badge>
-            </div>
-
-            <div className="flex items-center space-x-4">
-              <div className="text-sm text-blue-100">{currentTime.toLocaleString()}</div>
-              <div className="text-sm font-medium text-white">{currentUser.name}</div>
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={handleLogout}
-                className="bg-white text-blue-600 hover:bg-blue-50"
-              >
-                Logout
-              </Button>
-            </div>
-          </div>
-        </div>
-      </header>
-
-      {/* Main Content */}
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 bg-gray-50 min-h-screen">{renderDashboard()}</main>
-    </div>
-  )
+  return null // Or a simple loading spinner
 }

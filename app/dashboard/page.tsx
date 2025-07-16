@@ -1,159 +1,91 @@
-// app/dashboard/page.tsx
 "use client"
 
-import { useState, useEffect } from "react"
-import { useRouter } from "next/navigation"
-import { onAuthStateChanged, auth, logoutUser, getUserProfile } from "@/lib/firebase-auth"
+import { useEffect, useState } from "react"
+import { useRouter, useSearchParams } from "next/navigation"
+import { onAuthChange } from "@/lib/firebase-auth"
+import { getUserProfileById } from "@/lib/firebase-firestore"
 import type { UserProfile } from "@/types/user"
+import { useToast } from "@/hooks/use-toast"
 import AdminDashboard from "@/components/admin-dashboard"
 import TeacherDashboard from "@/components/teacher-dashboard"
 import AttendanceMonitorDashboard from "@/components/attendance-monitor-dashboard"
 import ClassDelegateDashboard from "@/components/class-delegate-dashboard"
-import { Button } from "@/components/ui/button"
-import { Badge } from "@/components/ui/badge"
-import { GraduationCap } from "lucide-react"
-import { toast } from "@/components/ui/use-toast"
-import Loader2 from "@/components/loader2" // Import Loader2 component
+import StudentDashboard from "@/components/student-dashboard" // Assuming you have this component
+import { Loader2 } from "lucide-react"
 
 export default function DashboardPage() {
-  const [currentUser, setCurrentUser] = useState<UserProfile | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [currentTime, setCurrentTime] = useState(new Date())
   const router = useRouter()
+  const searchParams = useSearchParams()
+  const initialTab = searchParams.get("tab") || "overview" // Get initial tab from URL
+  const [currentUserProfile, setCurrentUserProfile] = useState<UserProfile | null>(null)
+  const [loading, setLoading] = useState(true)
+  const { toast } = useToast()
 
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, async (user) => {
+    const unsubscribe = onAuthChange(async (user) => {
       if (user) {
-        const profileResult = await getUserProfile(user.uid)
-        if (profileResult.success && profileResult.userProfile) {
-          if (!profileResult.userProfile.isApproved) {
+        try {
+          const userProfile = await getUserProfileById(user.uid)
+          if (userProfile) {
+            setCurrentUserProfile(userProfile)
+          } else {
             toast({
-              title: "Account Pending Approval",
-              description: "Your account is pending admin approval. Please try again later.",
+              title: "Profile Missing",
+              description: "Your user profile could not be found. Please log in again.",
               variant: "destructive",
             })
-            await logoutUser() // Log out unapproved user
             router.push("/login")
-            return
           }
-          setCurrentUser(profileResult.userProfile)
-        } else {
+        } catch (error: any) {
+          console.error("Error fetching user profile:", error)
           toast({
-            title: "Profile Error",
-            description: profileResult.error || "Failed to load user profile.",
+            title: "Authentication Error",
+            description: error.message || "Failed to retrieve user profile. Please try again.",
             variant: "destructive",
           })
-          await logoutUser()
           router.push("/login")
+        } finally {
+          setLoading(false)
         }
       } else {
-        setCurrentUser(null)
         router.push("/login")
+        setLoading(false)
       }
-      setLoading(false)
     })
 
-    const timer = setInterval(() => {
-      setCurrentTime(new Date())
-    }, 1000)
-
-    return () => {
-      unsubscribe()
-      clearInterval(timer)
-    }
-  }, [router])
-
-  const handleLogout = async () => {
-    setLoading(true)
-    const result = await logoutUser()
-    if (result.success) {
-      toast({ title: "Logged Out", description: "You have been successfully logged out." })
-      router.push("/login")
-    } else {
-      toast({
-        title: "Logout Failed",
-        description: result.error || "An error occurred during logout.",
-        variant: "destructive",
-      })
-    }
-    setLoading(false)
-  }
+    return () => unsubscribe()
+  }, [router, toast])
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center min-h-screen bg-gray-100 dark:bg-gray-950">
-        <Loader2 className="h-8 w-8 animate-spin text-blue-600" />
-        <p className="ml-2 text-lg text-gray-700">Loading dashboard...</p>
+      <div className="flex min-h-screen items-center justify-center">
+        <Loader2 className="h-8 w-8 animate-spin" />
+        <p className="ml-2">Loading dashboard...</p>
       </div>
     )
   }
 
-  if (!currentUser) {
-    // Should be redirected by useEffect, but as a fallback
-    return null
+  if (!currentUserProfile) {
+    return (
+      <div className="flex min-h-screen items-center justify-center text-red-500">
+        Error: User profile not found or unauthorized access.
+      </div>
+    )
   }
 
-  const renderDashboard = () => {
-    switch (currentUser.role) {
-      case "admin":
-        return <AdminDashboard user={currentUser} />
-      case "teacher":
-        return <TeacherDashboard user={currentUser} />
-      case "attendance_monitor":
-        return <AttendanceMonitorDashboard user={currentUser} />
-      case "class_delegate":
-        return <ClassDelegateDashboard user={currentUser} />
-      case "student":
-        return (
-          <div className="p-4">
-            <h2 className="text-3xl font-bold mb-6">Student Dashboard</h2>
-            <p>
-              Welcome, {currentUser.firstName} {currentUser.lastName}! Your account is active.
-            </p>
-            {/* Add student-specific content here */}
-          </div>
-        )
-      default:
-        return <div>Invalid role or dashboard not implemented for this role.</div>
-    }
+  // Render dashboard based on user role
+  switch (currentUserProfile.role) {
+    case "admin":
+      return <AdminDashboard />
+    case "teacher":
+      return <TeacherDashboard />
+    case "attendance_monitor":
+      return <AttendanceMonitorDashboard />
+    case "class_delegate":
+      return <ClassDelegateDashboard />
+    case "student":
+      return <StudentDashboard />
+    default:
+      return <div className="flex min-h-screen items-center justify-center text-red-500">Unauthorized role.</div>
   }
-
-  return (
-    <div className="min-h-screen bg-gray-50">
-      {/* Header */}
-      <header className="bg-blue-600 shadow-lg border-b border-blue-700">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex justify-between items-center h-16">
-            <div className="flex items-center space-x-4">
-              <div className="flex items-center space-x-2">
-                <GraduationCap className="h-8 w-8 text-white" />
-                <h1 className="text-xl font-bold text-white">AttendanceHub</h1>
-              </div>
-              <Badge variant="secondary" className="capitalize bg-blue-100 text-blue-800 border-blue-200">
-                {currentUser.role.replace("_", " ")}
-              </Badge>
-            </div>
-
-            <div className="flex items-center space-x-4">
-              <div className="text-sm text-blue-100">{currentTime.toLocaleString()}</div>
-              <div className="text-sm font-medium text-white">
-                {currentUser.firstName} {currentUser.lastName}
-              </div>
-              <Button
-                variant="secondary"
-                size="sm"
-                onClick={handleLogout}
-                className="bg-white text-blue-600 hover:bg-blue-50"
-              >
-                Logout
-              </Button>
-            </div>
-          </div>
-        </div>
-      </header>
-
-      {/* Main Content */}
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 bg-gray-50 min-h-screen">{renderDashboard()}</main>
-    </div>
-  )
 }

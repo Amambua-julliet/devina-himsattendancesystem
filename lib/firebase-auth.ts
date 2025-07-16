@@ -1,147 +1,138 @@
-// lib/firebase-auth.ts
 import {
-  signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
+  signInWithEmailAndPassword,
   signOut,
   onAuthStateChanged,
-  sendEmailVerification,
   sendPasswordResetEmail,
+  updateProfile,
+  type User as FirebaseAuthUser,
 } from "firebase/auth"
 import { doc, getDoc, setDoc, serverTimestamp } from "firebase/firestore"
 import { auth, db } from "./firebase-config"
-import type { UserProfile } from "@/types/user"
+import type { UserProfile, UserRole } from "@/types/user"
+import { formatTimestampToDate } from "./firebase-firestore"
 
-// Helper to convert Firebase Timestamps to JS Dates
-function convertTimestamps(data: any): any {
-  if (data === null || typeof data !== "object") {
-    return data
-  }
-
-  if (data.toDate && typeof data.toDate === "function") {
-    return data.toDate()
-  }
-
-  if (Array.isArray(data)) {
-    return data.map((item) => convertTimestamps(item))
-  }
-
-  const newData: { [key: string]: any } = {}
-  for (const key in data) {
-    if (Object.prototype.hasOwnProperty.call(data, key)) {
-      newData[key] = convertTimestamps(data[key])
-    }
-  }
-  return newData
-}
-
+// Register a new user
 export async function registerUser(
-  userData: Omit<UserProfile, "uid" | "createdAt" | "updatedAt"> & { password: string },
-): Promise<{ success: boolean; error?: string }> {
+  email: string,
+  password: string,
+  displayName: string,
+  role: UserRole = "student", // Default role
+): Promise<UserProfile> {
   try {
-    const userCredential = await createUserWithEmailAndPassword(auth, userData.email, userData.password)
+    const userCredential = await createUserWithEmailAndPassword(auth, email, password)
     const user = userCredential.user
 
     if (user) {
-      const newUserProfile: UserProfile = {
+      // Update user profile in Firebase Auth
+      await updateProfile(user, { displayName })
+
+      // Create user profile in Firestore
+      const userProfile: UserProfile = {
         uid: user.uid,
-        email: userData.email,
-        firstName: userData.firstName,
-        lastName: userData.lastName,
-        role: userData.role,
-        isApproved: false, // All new users require admin approval
-        isActive: true,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-        ...(userData.employeeId && { employeeId: userData.employeeId }),
-        ...(userData.matriculeNumber && { matriculeNumber: userData.matriculeNumber }),
-        ...(userData.school && { school: userData.school }),
-        ...(userData.department && { department: userData.department }),
-        ...(userData.className && { className: userData.className }),
-        ...(userData.phone && { phone: userData.phone }),
-        ...(userData.address && { address: userData.address }),
-        ...(userData.dateOfBirth && { dateOfBirth: userData.dateOfBirth }),
+        email: user.email!,
+        displayName: displayName,
+        photoURL: user.photoURL,
+        role: role,
+        createdAt: serverTimestamp() as any, // Firestore Timestamp
+        updatedAt: serverTimestamp() as any, // Firestore Timestamp
       }
+      await setDoc(doc(db, "users", user.uid), userProfile)
 
-      await setDoc(doc(db, "users", user.uid), newUserProfile)
-
-      // Send email verification
-      await sendEmailVerification(user)
-
-      return { success: true }
+      return {
+        ...userProfile,
+        createdAt: formatTimestampToDate(userProfile.createdAt as any),
+        updatedAt: formatTimestampToDate(userProfile.updatedAt as any),
+      } as UserProfile
     }
-    return { success: false, error: "User creation failed." }
+    throw new Error("User creation failed.")
   } catch (error: any) {
     console.error("Error registering user:", error)
-    return { success: false, error: error.message }
+    throw error
   }
 }
 
-export async function loginUser(
-  email: string,
-  password: string,
-): Promise<{ success: boolean; userProfile?: UserProfile; error?: string }> {
+// Log in a user
+export async function loginUser(email: string, password: string): Promise<UserProfile> {
   try {
     const userCredential = await signInWithEmailAndPassword(auth, email, password)
     const user = userCredential.user
-
     if (user) {
-      const profileResult = await getUserProfile(user.uid)
-      if (profileResult.success && profileResult.userProfile) {
-        if (!profileResult.userProfile.isApproved) {
-          await signOut(auth) // Log out if not approved
-          return { success: false, error: "Your account is pending admin approval." }
-        }
-        return { success: true, userProfile: profileResult.userProfile }
-      } else {
-        await signOut(auth) // Log out if profile not found
-        return { success: false, error: profileResult.error || "User profile not found." }
+      const userProfile = await getUserProfile(user.uid)
+      if (!userProfile) {
+        throw new Error("User profile not found.")
       }
+      return userProfile
     }
-    return { success: false, error: "Login failed." }
+    throw new Error("Login failed.")
   } catch (error: any) {
     console.error("Error logging in:", error)
-    return { success: false, error: error.message }
+    throw error
   }
 }
 
-export async function logoutUser(): Promise<{ success: boolean; error?: string }> {
+// Log out a user
+export async function logoutUser(): Promise<void> {
   try {
     await signOut(auth)
-    return { success: true }
   } catch (error: any) {
     console.error("Error logging out:", error)
-    return { success: false, error: error.message }
+    throw error
   }
 }
 
-export async function getUserProfile(
-  uid: string,
-): Promise<{ success: boolean; userProfile?: UserProfile; error?: string }> {
+// Get current authenticated user profile
+export async function getCurrentUserProfile(): Promise<UserProfile | null> {
+  return new Promise((resolve) => {
+    const unsubscribe = onAuthStateChanged(auth, async (user) => {
+      if (user) {
+        const profile = await getUserProfile(user.uid)
+        unsubscribe() // Unsubscribe after getting the user
+        resolve(profile)
+      } else {
+        unsubscribe() // Unsubscribe if no user
+        resolve(null)
+      }
+    })
+  })
+}
+
+// Get user profile from Firestore
+export async function getUserProfile(uid: string): Promise<UserProfile | null> {
   try {
-    const userDocRef = doc(db, "users", uid)
-    const userDocSnap = await getDoc(userDocRef)
+    const docRef = doc(db, "users", uid)
+    const docSnap = await getDoc(docRef)
 
-    if (userDocSnap.exists()) {
-      const data = userDocSnap.data()
-      const convertedData = convertTimestamps(data) // Convert timestamps
-      return { success: true, userProfile: convertedData as UserProfile }
-    } else {
-      return { success: false, error: "User profile not found." }
+    if (docSnap.exists()) {
+      const data = docSnap.data() as Omit<UserProfile, "createdAt" | "updatedAt"> & {
+        createdAt: any
+        updatedAt: any
+      }
+
+      return {
+        ...data,
+        createdAt: formatTimestampToDate(data.createdAt),
+        updatedAt: formatTimestampToDate(data.updatedAt),
+      } as UserProfile
     }
-  } catch (error: any) {
+    return null
+  } catch (error) {
     console.error("Error fetching user profile:", error)
-    return { success: false, error: error.message || "Failed to fetch user profile." }
+    return null
   }
 }
 
-export async function sendPasswordReset(email: string): Promise<{ success: boolean; error?: string }> {
+// Send password reset email
+export async function resetPassword(email: string): Promise<void> {
   try {
     await sendPasswordResetEmail(auth, email)
-    return { success: true }
   } catch (error: any) {
     console.error("Error sending password reset email:", error)
-    return { success: false, error: error.message }
+    throw error
   }
 }
 
-export { auth, onAuthStateChanged }
+// Listen for auth state changes (client-side)
+export function onAuthChange(callback: (user: FirebaseAuthUser | null) => void) {
+  return onAuthStateChanged(auth, callback)
+}

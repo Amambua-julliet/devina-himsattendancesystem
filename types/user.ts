@@ -5,68 +5,49 @@ export type UserRole = "admin" | "teacher" | "attendance_monitor" | "class_deleg
 export interface UserProfile {
   uid: string
   email: string
-  firstName: string
-  lastName: string
+  displayName: string | null
+  photoURL: string | null
   role: UserRole
-  isApproved: boolean
-  isActive: boolean
-  employeeId?: string
-  matriculeNumber?: string
-  school?: string
-  department?: string
-  className?: string // Renamed from 'class' to avoid keyword conflict
-  phone?: string
-  address?: string
-  dateOfBirth?: Date | Timestamp // Allow both Date and Timestamp
-  createdAt?: Date | Timestamp // Allow both Date and Timestamp
-  updatedAt?: Date | Timestamp // Allow both Date and Timestamp
+  schoolId?: string
+  departmentId?: string
+  courseIds?: string[]
+  createdAt: Timestamp
+  updatedAt: Timestamp
 }
 
 export interface School {
   id: string
   name: string
   address: string
-  createdAt?: Date | Timestamp
-  updatedAt?: Date | Timestamp
+  createdAt: Timestamp
+  updatedAt: Timestamp
 }
 
 export interface Department {
   id: string
   name: string
-  schoolName: string
-  createdAt?: Date | Timestamp
-  updatedAt?: Date | Timestamp
+  schoolId: string
+  createdAt: Timestamp
+  updatedAt: Timestamp
 }
 
 export interface Course {
   id: string
   name: string
-  code: string
-  departmentName: string
-  schoolName: string
-  teacherId?: string
-  createdAt?: Date | Timestamp
-  updatedAt?: Date | Timestamp
-}
-
-export interface Class {
-  id: string
-  name: string
-  courseId: string
-  teacherId: string
-  students: string[] // Array of student UIDs
-  schedule: { day: string; time: string; location: string }[]
-  createdAt?: Date | Timestamp
-  updatedAt?: Date | Timestamp
+  departmentId: string
+  teacherId: string // UID of the teacher assigned to this course
+  students: string[] // Array of student UIDs enrolled in this course
+  createdAt: Timestamp
+  updatedAt: Timestamp
 }
 
 export interface AttendanceRecord {
   id: string
-  classId: string
   studentId: string
-  date: Date | Timestamp
+  courseId: string
+  date: Timestamp
   status: "present" | "absent" | "late" | "excused"
-  recordedBy: string // UID of the user who recorded it
-  createdAt?: Date | Timestamp
-  updatedAt?: Date | Timestamp
+  recordedBy: string // UID of the teacher or delegate who recorded it
+  createdAt: Timestamp
+  updatedAt: Timestamp
 }

@@ -1,5 +1,11 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  webpack: (config) => {
+    config.externals.push({
+      "firebase-admin": "commonjs firebase-admin",
+    })
+    return config
+  },
   eslint: {
     ignoreDuringBuilds: true,
   },
@@ -8,6 +14,9 @@ const nextConfig = {
   },
   images: {
     unoptimized: true,
+  },
+  experimental: {
+    serverActions: true,
   },
 }
 
