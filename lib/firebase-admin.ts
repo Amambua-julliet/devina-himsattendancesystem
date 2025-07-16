@@ -55,6 +55,20 @@ export const toggleUserStatus = async (userId: string, isActive: boolean): Promi
   }
 }
 
+/**
+ * Convenience wrapper – mark a user INACTIVE
+ */
+export const deactivateUser = async (userId: string): Promise<AdminResult> => {
+  return toggleUserStatus(userId, false)
+}
+
+/**
+ * Convenience wrapper – mark a user ACTIVE again
+ */
+export const reactivateUser = async (userId: string): Promise<AdminResult> => {
+  return toggleUserStatus(userId, true)
+}
+
 // School Management
 export const createSchool = async (schoolData: {
   name: string
