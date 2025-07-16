@@ -1,783 +1,324 @@
 "use client"
 
 import { useState, useEffect } from "react"
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
-import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Badge } from "@/components/ui/badge"
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-  DialogTrigger,
-} from "@/components/ui/dialog"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Building, Users, GraduationCap, Plus, Edit, Trash2, Calendar, BarChart3Icon as Diagram3, CheckCircle, XCircle, Loader2 } from 'lucide-react'
-import AttendanceCharts from "@/components/attendance-charts"
-import UseCaseDiagram from "@/components/use-case-diagram"
-import { 
-  getUsersByRole, 
-  approveUser, 
-  deactivateUser, 
-  getSchools, 
-  createSchool,
-  createCourse,
-  getCoursesByTeacher
-} from "@/lib/firebase-firestore"
 import { toast } from "@/hooks/use-toast"
+import {
+  Users,
+  Building,
+  BookOpen,
+  GraduationCap,
+  UserCheck,
+  AlertCircle,
+  TrendingUp,
+  Calendar,
+  Settings,
+  BarChart3,
+  Loader2,
+} from "lucide-react"
+import { getDashboardStats } from "@/lib/firebase-admin"
+import UserManagement from "./admin/user-management"
+import SchoolManagement from "./admin/school-management"
 
-interface AdminDashboardProps {
-  user: any
-}
-
-export default function AdminDashboard({ user }: AdminDashboardProps) {
-  const [schools, setSchools] = useState([])
-  const [departments, setDepartments] = useState([])
-  const [teachers, setTeachers] = useState([])
-  const [students, setStudents] = useState([])
-  const [monitors, setMonitors] = useState([])
-  const [delegates, setDelegates] = useState([])
-  const [pendingUsers, setPendingUsers] = useState([])
-  const [semesters, setSemesters] = useState([
-    { id: 1, name: "Fall 2024", startDate: "2024-09-01", endDate: "2024-12-15", status: "Active" },
-    { id: 2, name: "Spring 2024", startDate: "2024-01-15", endDate: "2024-05-30", status: "Completed" },
-  ])
-  
-  const [loading, setLoading] = useState(true)
-  const [actionLoading, setActionLoading] = useState({})
-
-  // Form states
-  const [newSchool, setNewSchool] = useState({ name: "", code: "", address: "", departments: [] })
-  const [newCourse, setNewCourse] = useState({ 
-    name: "", 
-    code: "", 
-    department: "", 
-    school: "", 
-    teacherId: "",
-    schedule: []
-  })
+export default function AdminDashboard() {
+  const [stats, setStats] = useState(null)
+  const [isLoading, setIsLoading] = useState(true)
+  const [activeTab, setActiveTab] = useState("overview")
 
   useEffect(() => {
-    loadData()
+    loadDashboardStats()
   }, [])
 
-  const loadData = async () => {
-    setLoading(true)
+  const loadDashboardStats = async () => {
+    setIsLoading(true)
     try {
-      // Load all user types
-      const [teachersResult, studentsResult, monitorsResult, delegatesResult, schoolsResult] = await Promise.all([
-        getUsersByRole("teacher"),
-        getUsersByRole("student"),
-        getUsersByRole("monitor"),
-        getUsersByRole("delegate"),
-        getSchools()
-      ])
-
-      if (teachersResult.success) setTeachers(teachersResult.users)
-      if (studentsResult.success) setStudents(studentsResult.users)
-      if (monitorsResult.success) setMonitors(monitorsResult.users)
-      if (delegatesResult.success) setDelegates(delegatesResult.users)
-      if (schoolsResult.success) setSchools(schoolsResult.schools)
-
-      // Get pending users (not approved)
-      const allUsers = [
-        ...(teachersResult.users || []),
-        ...(studentsResult.users || []),
-        ...(monitorsResult.users || []),
-        ...(delegatesResult.users || [])
-      ]
-      setPendingUsers(allUsers.filter(user => !user.isApproved))
-
-    } catch (error) {
-      toast({
-        title: "Error loading data",
-        description: "Failed to load dashboard data",
-        variant: "destructive"
-      })
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  const handleApproveUser = async (userId: string) => {
-    setActionLoading(prev => ({ ...prev, [userId]: true }))
-    
-    try {
-      const result = await approveUser(userId)
+      const result = await getDashboardStats()
       if (result.success) {
-        toast({
-          title: "User approved",
-          description: "User has been approved and can now access the system"
-        })
-        loadData() // Refresh data
+        setStats(result.stats)
       } else {
         toast({
-          title: "Error approving user",
+          title: "Error loading dashboard",
           description: result.error,
-          variant: "destructive"
+          variant: "destructive",
         })
       }
     } catch (error) {
+      console.error("Error loading dashboard stats:", error)
       toast({
-        title: "Error approving user",
-        description: "An unexpected error occurred",
-        variant: "destructive"
+        title: "Error loading dashboard",
+        description: "Failed to load dashboard statistics. Please try again.",
+        variant: "destructive",
       })
     } finally {
-      setActionLoading(prev => ({ ...prev, [userId]: false }))
+      setIsLoading(false)
     }
   }
 
-  const handleDeactivateUser = async (userId: string) => {
-    setActionLoading(prev => ({ ...prev, [userId]: true }))
-    
-    try {
-      const result = await deactivateUser(userId)
-      if (result.success) {
-        toast({
-          title: "User deactivated",
-          description: "User has been deactivated"
-        })
-        loadData() // Refresh data
-      } else {
-        toast({
-          title: "Error deactivating user",
-          description: result.error,
-          variant: "destructive"
-        })
-      }
-    } catch (error) {
-      toast({
-        title: "Error deactivating user",
-        description: "An unexpected error occurred",
-        variant: "destructive"
-      })
-    } finally {
-      setActionLoading(prev => ({ ...prev, [userId]: false }))
-    }
-  }
-
-  const handleCreateSchool = async () => {
-    if (!newSchool.name || !newSchool.code) {
-      toast({
-        title: "Missing information",
-        description: "Please fill in all required fields",
-        variant: "destructive"
-      })
-      return
-    }
-
-    try {
-      const result = await createSchool({
-        name: newSchool.name,
-        code: newSchool.code,
-        address: newSchool.address,
-        departments: []
-      })
-
-      if (result.success) {
-        toast({
-          title: "School created",
-          description: "New school has been created successfully"
-        })
-        setNewSchool({ name: "", code: "", address: "", departments: [] })
-        loadData()
-      } else {
-        toast({
-          title: "Error creating school",
-          description: result.error,
-          variant: "destructive"
-        })
-      }
-    } catch (error) {
-      toast({
-        title: "Error creating school",
-        description: "An unexpected error occurred",
-        variant: "destructive"
-      })
-    }
-  }
-
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center min-h-screen">
-        <Loader2 className="h-8 w-8 animate-spin" />
-      </div>
-    )
-  }
+  const StatCard = ({ title, value, icon: Icon, description, color = "blue" }) => (
+    <Card className={`shadow-lg border-${color}-100 hover:shadow-xl transition-shadow`}>
+      <CardHeader className={`bg-gradient-to-r from-${color}-50 to-${color}-100 border-b border-${color}-200`}>
+        <div className="flex items-center justify-between">
+          <div>
+            <CardTitle className={`text-${color}-900 text-lg`}>{title}</CardTitle>
+            <CardDescription className={`text-${color}-700`}>{description}</CardDescription>
+          </div>
+          <Icon className={`h-8 w-8 text-${color}-600`} />
+        </div>
+      </CardHeader>
+      <CardContent className="p-6">
+        <div className={`text-3xl font-bold text-${color}-900`}>
+          {isLoading ? <Loader2 className="h-8 w-8 animate-spin" /> : value}
+        </div>
+      </CardContent>
+    </Card>
+  )
 
   return (
-    <div className="space-y-6">
-      {/* Overview Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-        <Card className="shadow-lg border-blue-100 bg-gradient-to-br from-blue-50 to-white">
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium text-blue-900">Total Schools</CardTitle>
-            <Building className="h-4 w-4 text-blue-600" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold text-blue-900">{schools.length}</div>
-            <p className="text-xs text-blue-600">Active institutions</p>
-          </CardContent>
-        </Card>
-
-        <Card className="shadow-lg border-blue-100 bg-gradient-to-br from-blue-50 to-white">
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium text-blue-900">Total Teachers</CardTitle>
-            <Users className="h-4 w-4 text-blue-600" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold text-blue-900">{teachers.length}</div>
-            <p className="text-xs text-blue-600">Registered faculty</p>
-          </CardContent>
-        </Card>
-
-        <Card className="shadow-lg border-blue-100 bg-gradient-to-br from-blue-50 to-white">
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium text-blue-900">Total Students</CardTitle>
-            <GraduationCap className="h-4 w-4 text-blue-600" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold text-blue-900">{students.length}</div>
-            <p className="text-xs text-blue-600">Enrolled students</p>
-          </CardContent>
-        </Card>
-
-        <Card className="shadow-lg border-blue-100 bg-gradient-to-br from-blue-50 to-white">
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium text-blue-900">Pending Approvals</CardTitle>
-            <Calendar className="h-4 w-4 text-blue-600" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold text-blue-900">{pendingUsers.length}</div>
-            <p className="text-xs text-blue-600">Awaiting approval</p>
-          </CardContent>
-        </Card>
+    <div className="min-h-screen bg-gray-50">
+      <div className="bg-white shadow-sm border-b">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="py-6">
+            <div className="flex items-center justify-between">
+              <div>
+                <h1 className="text-3xl font-bold text-gray-900">Administrator Dashboard</h1>
+                <p className="text-gray-600 mt-1">Manage the entire attendance system</p>
+              </div>
+              <div className="flex items-center space-x-4">
+                <Badge className="bg-purple-600 text-white px-3 py-1">Administrator</Badge>
+                <Button
+                  onClick={loadDashboardStats}
+                  variant="outline"
+                  className="border-blue-300 text-blue-700 hover:bg-blue-50 bg-transparent"
+                  disabled={isLoading}
+                >
+                  {isLoading ? (
+                    <Loader2 className="h-4 w-4 animate-spin mr-2" />
+                  ) : (
+                    <TrendingUp className="h-4 w-4 mr-2" />
+                  )}
+                  Refresh Data
+                </Button>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
 
-      {/* Pending Approvals Alert */}
-      {pendingUsers.length > 0 && (
-        <Card className="border-orange-200 bg-orange-50">
-          <CardHeader>
-            <CardTitle className="text-orange-800">Pending User Approvals</CardTitle>
-            <CardDescription className="text-orange-700">
-              {pendingUsers.length} users are waiting for approval to access the system
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <div className="space-y-2">
-              {pendingUsers.slice(0, 3).map((user) => (
-                <div key={user.id} className="flex items-center justify-between p-2 bg-white rounded border">
-                  <div>
-                    <span className="font-medium">{user.firstName} {user.lastName}</span>
-                    <span className="text-sm text-gray-500 ml-2">({user.role})</span>
-                  </div>
-                  <div className="flex space-x-2">
-                    <Button
-                      size="sm"
-                      onClick={() => handleApproveUser(user.id)}
-                      disabled={actionLoading[user.id]}
-                      className="bg-green-600 hover:bg-green-700"
-                    >
-                      {actionLoading[user.id] ? <Loader2 className="h-3 w-3 animate-spin" /> : <CheckCircle className="h-3 w-3" />}
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="destructive"
-                      onClick={() => handleDeactivateUser(user.id)}
-                      disabled={actionLoading[user.id]}
-                    >
-                      <XCircle className="h-3 w-3" />
-                    </Button>
-                  </div>
-                </div>
-              ))}
-              {pendingUsers.length > 3 && (
-                <p className="text-sm text-orange-600">
-                  And {pendingUsers.length - 3} more users pending approval...
-                </p>
-              )}
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
+          <TabsList className="bg-white border border-gray-200 shadow-sm">
+            <TabsTrigger value="overview" className="data-[state=active]:bg-blue-600 data-[state=active]:text-white">
+              <BarChart3 className="h-4 w-4 mr-2" />
+              Overview
+            </TabsTrigger>
+            <TabsTrigger value="users" className="data-[state=active]:bg-blue-600 data-[state=active]:text-white">
+              <Users className="h-4 w-4 mr-2" />
+              User Management
+            </TabsTrigger>
+            <TabsTrigger value="schools" className="data-[state=active]:bg-blue-600 data-[state=active]:text-white">
+              <Building className="h-4 w-4 mr-2" />
+              Schools
+            </TabsTrigger>
+            <TabsTrigger value="settings" className="data-[state=active]:bg-blue-600 data-[state=active]:text-white">
+              <Settings className="h-4 w-4 mr-2" />
+              Settings
+            </TabsTrigger>
+          </TabsList>
+
+          <TabsContent value="overview" className="space-y-6">
+            {/* Statistics Cards */}
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+              <StatCard
+                title="Total Schools"
+                value={stats?.schoolCount || 0}
+                icon={Building}
+                description="Active schools"
+                color="blue"
+              />
+              <StatCard
+                title="Departments"
+                value={stats?.departmentCount || 0}
+                icon={BookOpen}
+                description="All departments"
+                color="green"
+              />
+              <StatCard
+                title="Teachers"
+                value={stats?.teacherCount || 0}
+                icon={GraduationCap}
+                description="Registered teachers"
+                color="purple"
+              />
+              <StatCard
+                title="Students"
+                value={stats?.studentCount || 0}
+                icon={Users}
+                description="Enrolled students"
+                color="orange"
+              />
             </div>
-          </CardContent>
-        </Card>
-      )}
 
-      {/* Analytics Section */}
-      <Card className="shadow-lg border-blue-100">
-        <CardHeader className="bg-gradient-to-r from-blue-50 to-blue-100 border-b border-blue-200">
-          <CardTitle className="text-blue-900">Attendance Analytics</CardTitle>
-          <CardDescription className="text-blue-700">Comprehensive attendance insights and trends</CardDescription>
-        </CardHeader>
-        <CardContent className="p-6">
-          <AttendanceCharts userRole="admin" />
-        </CardContent>
-      </Card>
+            {/* Attendance Overview */}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              <Card className="shadow-lg border-green-100">
+                <CardHeader className="bg-gradient-to-r from-green-50 to-green-100 border-b border-green-200">
+                  <CardTitle className="text-green-900 flex items-center">
+                    <UserCheck className="h-5 w-5 mr-2" />
+                    Today's Attendance
+                  </CardTitle>
+                  <CardDescription className="text-green-700">Current attendance statistics</CardDescription>
+                </CardHeader>
+                <CardContent className="p-6">
+                  {isLoading ? (
+                    <div className="flex justify-center items-center py-8">
+                      <Loader2 className="h-8 w-8 animate-spin text-green-600" />
+                    </div>
+                  ) : (
+                    <div className="space-y-4">
+                      <div className="flex justify-between items-center">
+                        <span className="text-gray-600">Present</span>
+                        <span className="font-semibold text-green-600">{stats?.todayAttendance?.present || 0}</span>
+                      </div>
+                      <div className="flex justify-between items-center">
+                        <span className="text-gray-600">Absent</span>
+                        <span className="font-semibold text-red-600">{stats?.todayAttendance?.absent || 0}</span>
+                      </div>
+                      <div className="flex justify-between items-center">
+                        <span className="text-gray-600">Total Records</span>
+                        <span className="font-semibold text-gray-900">{stats?.todayAttendance?.total || 0}</span>
+                      </div>
+                      <div className="pt-4 border-t">
+                        <div className="flex justify-between items-center">
+                          <span className="text-gray-600">Attendance Rate</span>
+                          <Badge
+                            className={`${
+                              Number.parseFloat(stats?.todayAttendance?.rate || 0) >= 80
+                                ? "bg-green-600"
+                                : Number.parseFloat(stats?.todayAttendance?.rate || 0) >= 60
+                                  ? "bg-yellow-600"
+                                  : "bg-red-600"
+                            } text-white`}
+                          >
+                            {stats?.todayAttendance?.rate || 0}%
+                          </Badge>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </CardContent>
+              </Card>
 
-      {/* Management Tabs */}
-      <Tabs defaultValue="schools" className="space-y-4">
-        <TabsList className="grid w-full grid-cols-7 bg-blue-50 border border-blue-200">
-          <TabsTrigger value="schools" className="data-[state=active]:bg-blue-600 data-[state=active]:text-white">
-            Schools
-          </TabsTrigger>
-          <TabsTrigger value="teachers" className="data-[state=active]:bg-blue-600 data-[state=active]:text-white">
-            Teachers
-          </TabsTrigger>
-          <TabsTrigger value="students" className="data-[state=active]:bg-blue-600 data-[state=active]:text-white">
-            Students
-          </TabsTrigger>
-          <TabsTrigger value="monitors" className="data-[state=active]:bg-blue-600 data-[state=active]:text-white">
-            Monitors
-          </TabsTrigger>
-          <TabsTrigger value="delegates" className="data-[state=active]:bg-blue-600 data-[state=active]:text-white">
-            Delegates
-          </TabsTrigger>
-          <TabsTrigger value="semesters" className="data-[state=active]:bg-blue-600 data-[state=active]:text-white">
-            Semesters
-          </TabsTrigger>
-          <TabsTrigger value="usecase" className="data-[state=active]:bg-blue-600 data-[state=active]:text-white">
-            <Diagram3 className="h-4 w-4 mr-1" />
-            Use Cases
-          </TabsTrigger>
-        </TabsList>
+              <Card className="shadow-lg border-amber-100">
+                <CardHeader className="bg-gradient-to-r from-amber-50 to-amber-100 border-b border-amber-200">
+                  <CardTitle className="text-amber-900 flex items-center">
+                    <AlertCircle className="h-5 w-5 mr-2" />
+                    System Alerts
+                  </CardTitle>
+                  <CardDescription className="text-amber-700">Important notifications</CardDescription>
+                </CardHeader>
+                <CardContent className="p-6">
+                  <div className="space-y-3">
+                    <div className="flex items-center space-x-3 p-3 bg-yellow-50 border border-yellow-200 rounded-md">
+                      <AlertCircle className="h-4 w-4 text-yellow-600" />
+                      <div className="flex-1">
+                        <p className="text-sm font-medium text-yellow-800">Pending User Approvals</p>
+                        <p className="text-xs text-yellow-600">Review and approve new user registrations</p>
+                      </div>
+                    </div>
 
-        {/* Use Case Diagram Tab */}
-        <TabsContent value="usecase" className="space-y-4">
-          <UseCaseDiagram />
-        </TabsContent>
+                    <div className="flex items-center space-x-3 p-3 bg-blue-50 border border-blue-200 rounded-md">
+                      <Calendar className="h-4 w-4 text-blue-600" />
+                      <div className="flex-1">
+                        <p className="text-sm font-medium text-blue-800">Semester Management</p>
+                        <p className="text-xs text-blue-600">Configure active semester settings</p>
+                      </div>
+                    </div>
 
-        {/* Schools Tab */}
-        <TabsContent value="schools" className="space-y-4">
-          <div className="flex justify-between items-center">
-            <h3 className="text-lg font-semibold">School Management</h3>
-            <Dialog>
-              <DialogTrigger asChild>
-                <Button className="bg-blue-600 hover:bg-blue-700 text-white">
-                  <Plus className="h-4 w-4 mr-2" />
-                  Add School
-                </Button>
-              </DialogTrigger>
-              <DialogContent>
-                <DialogHeader>
-                  <DialogTitle>Add New School</DialogTitle>
-                  <DialogDescription>Create a new school in the system</DialogDescription>
-                </DialogHeader>
-                <div className="space-y-4">
-                  <div>
-                    <Label htmlFor="school-name">School Name</Label>
-                    <Input 
-                      id="school-name" 
-                      placeholder="e.g., School of Engineering"
-                      value={newSchool.name}
-                      onChange={(e) => setNewSchool(prev => ({ ...prev, name: e.target.value }))}
-                    />
+                    <div className="flex items-center space-x-3 p-3 bg-green-50 border border-green-200 rounded-md">
+                      <TrendingUp className="h-4 w-4 text-green-600" />
+                      <div className="flex-1">
+                        <p className="text-sm font-medium text-green-800">System Performance</p>
+                        <p className="text-xs text-green-600">All systems operating normally</p>
+                      </div>
+                    </div>
                   </div>
-                  <div>
-                    <Label htmlFor="school-code">School Code</Label>
-                    <Input 
-                      id="school-code" 
-                      placeholder="e.g., ENG"
-                      value={newSchool.code}
-                      onChange={(e) => setNewSchool(prev => ({ ...prev, code: e.target.value }))}
-                    />
-                  </div>
-                  <div>
-                    <Label htmlFor="school-address">Address</Label>
-                    <Input 
-                      id="school-address" 
-                      placeholder="School address"
-                      value={newSchool.address}
-                      onChange={(e) => setNewSchool(prev => ({ ...prev, address: e.target.value }))}
-                    />
-                  </div>
-                  <Button 
-                    className="bg-blue-600 hover:bg-blue-700 text-white w-full"
-                    onClick={handleCreateSchool}
+                </CardContent>
+              </Card>
+            </div>
+
+            {/* Quick Actions */}
+            <Card className="shadow-lg border-gray-100">
+              <CardHeader className="bg-gradient-to-r from-gray-50 to-gray-100 border-b border-gray-200">
+                <CardTitle className="text-gray-900">Quick Actions</CardTitle>
+                <CardDescription className="text-gray-700">Common administrative tasks</CardDescription>
+              </CardHeader>
+              <CardContent className="p-6">
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                  <Button
+                    className="bg-blue-600 hover:bg-blue-700 text-white h-auto py-4"
+                    onClick={() => setActiveTab("users")}
                   >
-                    Create School
+                    <div className="text-center">
+                      <Users className="h-6 w-6 mx-auto mb-2" />
+                      <div className="font-medium">Manage Users</div>
+                      <div className="text-xs opacity-90">Approve, deactivate users</div>
+                    </div>
+                  </Button>
+
+                  <Button
+                    className="bg-green-600 hover:bg-green-700 text-white h-auto py-4"
+                    onClick={() => setActiveTab("schools")}
+                  >
+                    <div className="text-center">
+                      <Building className="h-6 w-6 mx-auto mb-2" />
+                      <div className="font-medium">Manage Schools</div>
+                      <div className="text-xs opacity-90">Add, edit schools</div>
+                    </div>
+                  </Button>
+
+                  <Button
+                    className="bg-purple-600 hover:bg-purple-700 text-white h-auto py-4"
+                    onClick={() => setActiveTab("settings")}
+                  >
+                    <div className="text-center">
+                      <Settings className="h-6 w-6 mx-auto mb-2" />
+                      <div className="font-medium">System Settings</div>
+                      <div className="text-xs opacity-90">Configure system</div>
+                    </div>
                   </Button>
                 </div>
-              </DialogContent>
-            </Dialog>
-          </div>
+              </CardContent>
+            </Card>
+          </TabsContent>
 
-          <Card className="shadow-lg border-blue-100">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>School Name</TableHead>
-                  <TableHead>Code</TableHead>
-                  <TableHead>Address</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead>Actions</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {schools.map((school) => (
-                  <TableRow key={school.id}>
-                    <TableCell className="font-medium">{school.name}</TableCell>
-                    <TableCell>{school.code}</TableCell>
-                    <TableCell>{school.address}</TableCell>
-                    <TableCell>
-                      <Badge variant={school.isActive ? "default" : "secondary"}>
-                        {school.isActive ? "Active" : "Inactive"}
-                      </Badge>
-                    </TableCell>
-                    <TableCell>
-                      <div className="flex space-x-2">
-                        <Button variant="outline" size="sm">
-                          <Edit className="h-4 w-4" />
-                        </Button>
-                        <Button variant="outline" size="sm">
-                          <Trash2 className="h-4 w-4" />
-                        </Button>
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </Card>
-        </TabsContent>
+          <TabsContent value="users">
+            <UserManagement />
+          </TabsContent>
 
-        {/* Teachers Tab */}
-        <TabsContent value="teachers" className="space-y-4">
-          <div className="flex justify-between items-center">
-            <h3 className="text-lg font-semibold">Teacher Management</h3>
-          </div>
+          <TabsContent value="schools">
+            <SchoolManagement />
+          </TabsContent>
 
-          <Card className="shadow-lg border-blue-100">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Name</TableHead>
-                  <TableHead>Email</TableHead>
-                  <TableHead>Department</TableHead>
-                  <TableHead>School</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead>Actions</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {teachers.map((teacher) => (
-                  <TableRow key={teacher.id}>
-                    <TableCell className="font-medium">
-                      {teacher.firstName} {teacher.lastName}
-                    </TableCell>
-                    <TableCell>{teacher.email}</TableCell>
-                    <TableCell>{teacher.department}</TableCell>
-                    <TableCell>{teacher.school}</TableCell>
-                    <TableCell>
-                      <Badge variant={teacher.isApproved ? "default" : "destructive"}>
-                        {teacher.isApproved ? "Approved" : "Pending"}
-                      </Badge>
-                    </TableCell>
-                    <TableCell>
-                      <div className="flex space-x-2">
-                        {!teacher.isApproved && (
-                          <Button 
-                            size="sm" 
-                            onClick={() => handleApproveUser(teacher.id)}
-                            disabled={actionLoading[teacher.id]}
-                            className="bg-green-600 hover:bg-green-700"
-                          >
-                            {actionLoading[teacher.id] ? (
-                              <Loader2 className="h-3 w-3 animate-spin" />
-                            ) : (
-                              <CheckCircle className="h-3 w-3" />
-                            )}
-                          </Button>
-                        )}
-                        <Button 
-                          variant="outline" 
-                          size="sm"
-                          onClick={() => handleDeactivateUser(teacher.id)}
-                          disabled={actionLoading[teacher.id]}
-                        >
-                          <XCircle className="h-4 w-4" />
-                        </Button>
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </Card>
-        </TabsContent>
-
-        {/* Students Tab */}
-        <TabsContent value="students" className="space-y-4">
-          <div className="flex justify-between items-center">
-            <h3 className="text-lg font-semibold">Student Management</h3>
-          </div>
-
-          <Card className="shadow-lg border-blue-100">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Name</TableHead>
-                  <TableHead>Email</TableHead>
-                  <TableHead>Matricule</TableHead>
-                  <TableHead>Department</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead>Actions</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {students.map((student) => (
-                  <TableRow key={student.id}>
-                    <TableCell className="font-medium">
-                      {student.firstName} {student.lastName}
-                    </TableCell>
-                    <TableCell>{student.email}</TableCell>
-                    <TableCell>{student.matriculeNumber}</TableCell>
-                    <TableCell>{student.department}</TableCell>
-                    <TableCell>
-                      <Badge variant={student.isApproved ? "default" : "destructive"}>
-                        {student.isApproved ? "Approved" : "Pending"}
-                      </Badge>
-                    </TableCell>
-                    <TableCell>
-                      <div className="flex space-x-2">
-                        {!student.isApproved && (
-                          <Button 
-                            size="sm" 
-                            onClick={() => handleApproveUser(student.id)}
-                            disabled={actionLoading[student.id]}
-                            className="bg-green-600 hover:bg-green-700"
-                          >
-                            {actionLoading[student.id] ? (
-                              <Loader2 className="h-3 w-3 animate-spin" />
-                            ) : (
-                              <CheckCircle className="h-3 w-3" />
-                            )}
-                          </Button>
-                        )}
-                        <Button 
-                          variant="outline" 
-                          size="sm"
-                          onClick={() => handleDeactivateUser(student.id)}
-                          disabled={actionLoading[student.id]}
-                        >
-                          <XCircle className="h-4 w-4" />
-                        </Button>
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </Card>
-        </TabsContent>
-
-        {/* Monitors Tab */}
-        <TabsContent value="monitors" className="space-y-4">
-          <div className="flex justify-between items-center">
-            <h3 className="text-lg font-semibold">Monitor Management</h3>
-          </div>
-
-          <Card className="shadow-lg border-blue-100">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Name</TableHead>
-                  <TableHead>Email</TableHead>
-                  <TableHead>Department</TableHead>
-                  <TableHead>School</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead>Actions</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {monitors.map((monitor) => (
-                  <TableRow key={monitor.id}>
-                    <TableCell className="font-medium">
-                      {monitor.firstName} {monitor.lastName}
-                    </TableCell>
-                    <TableCell>{monitor.email}</TableCell>
-                    <TableCell>{monitor.department}</TableCell>
-                    <TableCell>{monitor.school}</TableCell>
-                    <TableCell>
-                      <Badge variant={monitor.isApproved ? "default" : "destructive"}>
-                        {monitor.isApproved ? "Approved" : "Pending"}
-                      </Badge>
-                    </TableCell>
-                    <TableCell>
-                      <div className="flex space-x-2">
-                        {!monitor.isApproved && (
-                          <Button 
-                            size="sm" 
-                            onClick={() => handleApproveUser(monitor.id)}
-                            disabled={actionLoading[monitor.id]}
-                            className="bg-green-600 hover:bg-green-700"
-                          >
-                            {actionLoading[monitor.id] ? (
-                              <Loader2 className="h-3 w-3 animate-spin" />
-                            ) : (
-                              <CheckCircle className="h-3 w-3" />
-                            )}
-                          </Button>
-                        )}
-                        <Button 
-                          variant="outline" 
-                          size="sm"
-                          onClick={() => handleDeactivateUser(monitor.id)}
-                          disabled={actionLoading[monitor.id]}
-                        >
-                          <XCircle className="h-4 w-4" />
-                        </Button>
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </Card>
-        </TabsContent>
-
-        {/* Delegates Tab */}
-        <TabsContent value="delegates" className="space-y-4">
-          <div className="flex justify-between items-center">
-            <h3 className="text-lg font-semibold">Delegate Management</h3>
-          </div>
-
-          <Card className="shadow-lg border-blue-100">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Name</TableHead>
-                  <TableHead>Email</TableHead>
-                  <TableHead>Class</TableHead>
-                  <TableHead>Department</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead>Actions</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {delegates.map((delegate) => (
-                  <TableRow key={delegate.id}>
-                    <TableCell className="font-medium">
-                      {delegate.firstName} {delegate.lastName}
-                    </TableCell>
-                    <TableCell>{delegate.email}</TableCell>
-                    <TableCell>{delegate.class}</TableCell>
-                    <TableCell>{delegate.department}</TableCell>
-                    <TableCell>
-                      <Badge variant={delegate.isApproved ? "default" : "destructive"}>
-                        {delegate.isApproved ? "Approved" : "Pending"}
-                      </Badge>
-                    </TableCell>
-                    <TableCell>
-                      <div className="flex space-x-2">
-                        {!delegate.isApproved && (
-                          <Button 
-                            size="sm" 
-                            onClick={() => handleApproveUser(delegate.id)}
-                            disabled={actionLoading[delegate.id]}
-                            className="bg-green-600 hover:bg-green-700"
-                          >
-                            {actionLoading[delegate.id] ? (
-                              <Loader2 className="h-3 w-3 animate-spin" />
-                            ) : (
-                              <CheckCircle className="h-3 w-3" />
-                            )}
-                          </Button>
-                        )}
-                        <Button 
-                          variant="outline" 
-                          size="sm"
-                          onClick={() => handleDeactivateUser(delegate.id)}
-                          disabled={actionLoading[delegate.id]}
-                        >
-                          <XCircle className="h-4 w-4" />
-                        </Button>
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </Card>
-        </TabsContent>
-
-        {/* Semesters Tab */}
-        <TabsContent value="semesters" className="space-y-4">
-          <div className="flex justify-between items-center">
-            <h3 className="text-lg font-semibold">Semester Management</h3>
-            <Dialog>
-              <DialogTrigger asChild>
-                <Button className="bg-blue-600 hover:bg-blue-700 text-white">
-                  <Plus className="h-4 w-4 mr-2" />
-                  Add Semester
-                </Button>
-              </DialogTrigger>
-              <DialogContent>
-                <DialogHeader>
-                  <DialogTitle>Create New Semester</DialogTitle>
-                  <DialogDescription>Set up a new academic semester</DialogDescription>
-                </DialogHeader>
-                <div className="space-y-4">
-                  <div>
-                    <Label htmlFor="semester-name">Semester Name</Label>
-                    <Input id="semester-name" placeholder="Spring 2025" />
-                  </div>
-                  <div>
-                    <Label htmlFor="start-date">Start Date</Label>
-                    <Input id="start-date" type="date" />
-                  </div>
-                  <div>
-                    <Label htmlFor="end-date">End Date</Label>
-                    <Input id="end-date" type="date" />
-                  </div>
-                  <Button className="bg-blue-600 hover:bg-blue-700 text-white w-full">Create Semester</Button>
+          <TabsContent value="settings" className="space-y-6">
+            <Card className="shadow-lg border-gray-100">
+              <CardHeader className="bg-gradient-to-r from-gray-50 to-gray-100 border-b border-gray-200">
+                <CardTitle className="text-gray-900">System Settings</CardTitle>
+                <CardDescription className="text-gray-700">Configure system-wide settings</CardDescription>
+              </CardHeader>
+              <CardContent className="p-6">
+                <div className="text-center py-8 text-gray-500">
+                  <Settings className="h-12 w-12 mx-auto mb-4 opacity-50" />
+                  <p>System settings panel coming soon...</p>
+                  <p className="text-sm">Configure semester management, notifications, and more.</p>
                 </div>
-              </DialogContent>
-            </Dialog>
-          </div>
-
-          <Card className="shadow-lg border-blue-100">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Semester</TableHead>
-                  <TableHead>Start Date</TableHead>
-                  <TableHead>End Date</TableHead>
-                  <TableHead>Status</TableHead>
-                  <TableHead>Actions</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {semesters.map((semester) => (
-                  <TableRow key={semester.id}>
-                    <TableCell className="font-medium">{semester.name}</TableCell>
-                    <TableCell>{semester.startDate}</TableCell>
-                    <TableCell>{semester.endDate}</TableCell>
-                    <TableCell>
-                      <Badge variant={semester.status === "Active" ? "default" : "secondary"}>
-                        {semester.status}
-                      </Badge>
-                    </TableCell>
-                    <TableCell>
-                      <div className="flex space-x-2">
-                        <Button variant="outline" size="sm">
-                          <Edit className="h-4 w-4" />
-                        </Button>
-                        <Button variant="outline" size="sm">
-                          <Trash2 className="h-4 w-4" />
-                        </Button>
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </Card>
-        </TabsContent>
-      </Tabs>
+              </CardContent>
+            </Card>
+          </TabsContent>
+        </Tabs>
+      </div>
     </div>
   )
 }
