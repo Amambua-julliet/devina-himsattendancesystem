@@ -10,6 +10,8 @@ import AttendanceMonitorDashboard from "@/components/attendance-monitor-dashboar
 import ClassDelegateDashboard from "@/components/class-delegate-dashboard"
 import LoginForm from "@/components/login-form"
 import SignupForm from "@/components/signup-form"
+import { redirect } from "next/navigation"
+import { cookies } from "next/headers"
 
 // Mock user data - in real app, this would come from Firebase Auth
 const mockUsers = {
@@ -42,7 +44,18 @@ const mockUsers = {
   },
 }
 
-export default function AttendanceSystem() {
+export default async function AttendanceSystem() {
+  const cookieStore = cookies()
+  const session = cookieStore.get("__session") // Replace with your actual session cookie name if applicable
+
+  if (session) {
+    // If a session exists, redirect to the main dashboard
+    redirect("/dashboard")
+  } else {
+    // If no session, redirect to the login page
+    redirect("/login")
+  }
+
   const [currentUser, setCurrentUser] = useState(null)
   const [currentTime, setCurrentTime] = useState(new Date())
   const [showSignup, setShowSignup] = useState(false)

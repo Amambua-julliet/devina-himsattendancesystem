@@ -1,352 +1,413 @@
+// components/teacher-dashboard.tsx
 "use client"
 
 import { useState, useEffect } from "react"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { Button } from "@/components/ui/button"
-import { Badge } from "@/components/ui/badge"
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { Checkbox } from "@/components/ui/checkbox"
-import { Alert, AlertDescription } from "@/components/ui/alert"
-import { Clock, Users, BookOpen, CheckCircle, XCircle, AlertCircle, Calendar, Play } from "lucide-react"
-// Add import for charts at the top
-import AttendanceCharts from "@/components/attendance-charts"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import { Calendar } from "@/components/ui/calendar"
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
+import { Button } from "@/components/ui/button"
+import { format } from "date-fns"
+import { CalendarIcon } from "lucide-react"
+import {
+  getTeacherCourses,
+  getCourseClasses,
+  getStudentsInClass,
+  recordBulkAttendance,
+  addStudentToClass,
+  removeStudentFromClass,
+  getAttendanceForClassOnDate,
+} from "@/lib/firebase-teacher"
+import { getAllUserProfiles } from "@/lib/firebase-firestore" // To get all students
+import type { UserProfile, Course, Class, AttendanceRecord } from "@/types/user"
+import { toast } from "@/components/ui/use-toast"
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog"
+import { Label } from "@/components/ui/label"
 
 interface TeacherDashboardProps {
-  user: any
+  user: UserProfile
 }
 
 export default function TeacherDashboard({ user }: TeacherDashboardProps) {
-  const [currentTime, setCurrentTime] = useState(new Date())
-  const [attendanceSession, setAttendanceSession] = useState(null)
+  const [courses, setCourses] = useState<Course[]>([])
+  const [classes, setClasses] = useState<Class[]>([])
+  const [allStudents, setAllStudents] = useState<UserProfile[]>([]) // All students in the system
+  const [selectedCourseId, setSelectedCourseId] = useState<string | null>(null)
+  const [selectedClassId, setSelectedClassId] = useState<string | null>(null)
+  const [selectedDate, setSelectedDate] = useState<Date | undefined>(new Date())
+  const [attendanceRecords, setAttendanceRecords] = useState<AttendanceRecord[]>([])
+  const [studentsInSelectedClass, setStudentsInSelectedClass] = useState<UserProfile[]>([])
+  const [loading, setLoading] = useState(true)
+  const [attendanceStatuses, setAttendanceStatuses] = useState<{
+    [key: string]: "present" | "absent" | "late" | "excused"
+  }>({})
+  const [isAddStudentDialogOpen, setIsAddStudentDialogOpen] = useState(false)
+  const [selectedStudentToAdd, setSelectedStudentToAdd] = useState<string>("")
 
   useEffect(() => {
-    const timer = setInterval(() => {
-      setCurrentTime(new Date())
-    }, 1000)
-    return () => clearInterval(timer)
-  }, [])
+    fetchTeacherData()
+  }, [user.uid])
 
-  const courses = [
-    {
-      id: 1,
-      name: "Data Structures & Algorithms",
-      code: "CS301",
-      schedule: "Mon, Wed, Fri 10:00-11:30",
-      students: 45,
-      nextClass: "2024-01-15 10:00",
-    },
-    {
-      id: 2,
-      name: "Database Systems",
-      code: "CS401",
-      schedule: "Tue, Thu 14:00-15:30",
-      students: 38,
-      nextClass: "2024-01-16 14:00",
-    },
-    {
-      id: 3,
-      name: "Software Engineering",
-      code: "CS501",
-      schedule: "Wed, Fri 16:00-17:30",
-      students: 42,
-      nextClass: "2024-01-17 16:00",
-    },
-  ]
+  useEffect(() => {
+    if (selectedCourseId) {
+      fetchClassesForCourse(selectedCourseId)
+    } else {
+      setClasses([])
+      setSelectedClassId(null)
+    }
+  }, [selectedCourseId])
 
-  const students = [
-    { id: 1, name: "John Smith", matricule: "ENG2024001", status: null },
-    { id: 2, name: "Alice Johnson", matricule: "ENG2024002", status: null },
-    { id: 3, name: "Bob Wilson", matricule: "ENG2024003", status: null },
-    { id: 4, name: "Carol Davis", matricule: "ENG2024004", status: null },
-    { id: 5, name: "David Brown", matricule: "ENG2024005", status: null },
-  ]
+  useEffect(() => {
+    if (selectedClassId && selectedDate) {
+      fetchAttendanceAndStudents(selectedClassId, selectedDate)
+    } else {
+      setAttendanceRecords([])
+      setStudentsInSelectedClass([])
+      setAttendanceStatuses({})
+    }
+  }, [selectedClassId, selectedDate])
 
-  const [studentAttendance, setStudentAttendance] = useState(students)
+  const fetchTeacherData = async () => {
+    setLoading(true)
+    const coursesResult = await getTeacherCourses(user.uid)
+    const allStudentsResult = await getAllUserProfiles() // Fetch all user profiles
 
-  const isWithinClassTime = (schedule: string) => {
-    // Mock logic - in real app, this would check actual schedule
-    const now = currentTime.getHours()
-    return now >= 10 && now <= 11 // Example: class is from 10-11 AM
+    if (coursesResult.success && coursesResult.data) {
+      setCourses(coursesResult.data)
+      if (coursesResult.data.length > 0) {
+        setSelectedCourseId(coursesResult.data[0].id)
+      }
+    } else {
+      toast({
+        title: "Error",
+        description: coursesResult.error || "Failed to load your courses.",
+        variant: "destructive",
+      })
+    }
+
+    if (allStudentsResult.success && allStudentsResult.data) {
+      setAllStudents(allStudentsResult.data.filter((u) => u.role === "student"))
+    } else {
+      toast({
+        title: "Error",
+        description: allStudentsResult.error || "Failed to load all students.",
+        variant: "destructive",
+      })
+    }
+
+    setLoading(false)
   }
 
-  const startAttendanceSession = (course: any) => {
-    if (!isWithinClassTime(course.schedule)) {
-      alert("Attendance can only be taken during scheduled class time!")
+  const fetchClassesForCourse = async (courseId: string) => {
+    setLoading(true)
+    const result = await getCourseClasses(courseId)
+    if (result.success && result.data) {
+      setClasses(result.data)
+      if (result.data.length > 0) {
+        setSelectedClassId(result.data[0].id)
+      } else {
+        setSelectedClassId(null)
+      }
+    } else {
+      toast({
+        title: "Error",
+        description: result.error || "Failed to load classes for this course.",
+        variant: "destructive",
+      })
+    }
+    setLoading(false)
+  }
+
+  const fetchAttendanceAndStudents = async (classId: string, date: Date) => {
+    setLoading(true)
+    const studentsResult = await getStudentsInClass(classId)
+    const attendanceResult = await getAttendanceForClassOnDate(classId, date)
+
+    if (studentsResult.success && studentsResult.data) {
+      setStudentsInSelectedClass(studentsResult.data)
+      const initialStatuses: { [key: string]: "present" | "absent" | "late" | "excused" } = {}
+      studentsResult.data.forEach((student) => {
+        initialStatuses[student.uid] = "absent" // Default to absent
+      })
+      setAttendanceStatuses(initialStatuses)
+    } else {
+      toast({
+        title: "Error",
+        description: studentsResult.error || "Failed to load students for the class.",
+        variant: "destructive",
+      })
+      setStudentsInSelectedClass([])
+    }
+
+    if (attendanceResult.success && attendanceResult.data) {
+      setAttendanceRecords(attendanceResult.data)
+      const currentStatuses: { [key: string]: "present" | "absent" | "late" | "excused" } = {}
+      attendanceResult.data.forEach((record) => {
+        currentStatuses[record.studentId] = record.status
+      })
+      setAttendanceStatuses((prev) => ({ ...prev, ...currentStatuses }))
+    } else {
+      toast({
+        title: "Error",
+        description: attendanceResult.error || "Failed to load attendance records.",
+        variant: "destructive",
+      })
+      setAttendanceRecords([])
+    }
+    setLoading(false)
+  }
+
+  const handleAttendanceChange = (studentUid: string, status: "present" | "absent" | "late" | "excused") => {
+    setAttendanceStatuses((prev) => ({ ...prev, [studentUid]: status }))
+  }
+
+  const handleSubmitAttendance = async () => {
+    if (!selectedClassId || !selectedDate) {
+      toast({ title: "Error", description: "Please select a class and date.", variant: "destructive" })
       return
     }
-    setAttendanceSession(course)
+
+    setLoading(true)
+    const recordsToSubmit = studentsInSelectedClass.map((student) => ({
+      studentId: student.uid,
+      status: attendanceStatuses[student.uid] || "absent",
+    }))
+
+    const result = await recordBulkAttendance(selectedClassId, selectedDate, recordsToSubmit, user.uid)
+    setLoading(false)
+
+    if (result.success) {
+      toast({ title: "Success", description: "Attendance recorded successfully." })
+      fetchAttendanceAndStudents(selectedClassId, selectedDate) // Re-fetch to show updated state
+    } else {
+      toast({ title: "Error", description: result.error || "Failed to record attendance.", variant: "destructive" })
+    }
   }
 
-  const markAttendance = (studentId: number, status: "present" | "absent") => {
-    setStudentAttendance((prev) => prev.map((student) => (student.id === studentId ? { ...student, status } : student)))
+  const handleAddStudentToClass = async () => {
+    if (!selectedClassId || !selectedStudentToAdd) {
+      toast({ title: "Error", description: "Please select a class and a student.", variant: "destructive" })
+      return
+    }
+
+    const result = await addStudentToClass(selectedClassId, selectedStudentToAdd)
+    if (result.success) {
+      toast({ title: "Success", description: "Student added to class successfully." })
+      setIsAddStudentDialogOpen(false)
+      setSelectedStudentToAdd("")
+      fetchAttendanceAndStudents(selectedClassId, selectedDate!) // Re-fetch students for the class
+    } else {
+      toast({ title: "Error", description: result.error || "Failed to add student to class.", variant: "destructive" })
+    }
   }
 
-  const submitAttendance = () => {
-    // In real app, this would save to Firebase
-    console.log("Submitting attendance:", studentAttendance)
-    alert("Attendance submitted successfully!")
-    setAttendanceSession(null)
-    setStudentAttendance(students.map((s) => ({ ...s, status: null })))
+  const handleRemoveStudentFromClass = async (studentUid: string) => {
+    if (!selectedClassId) return
+
+    const result = await removeStudentFromClass(selectedClassId, studentUid)
+    if (result.success) {
+      toast({ title: "Success", description: "Student removed from class." })
+      fetchAttendanceAndStudents(selectedClassId, selectedDate!) // Re-fetch students for the class
+    } else {
+      toast({
+        title: "Error",
+        description: result.error || "Failed to remove student from class.",
+        variant: "destructive",
+      })
+    }
+  }
+
+  if (loading) {
+    return (
+      <Card>
+        <CardHeader>
+          <CardTitle>Teacher Dashboard</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <p>Loading data...</p>
+        </CardContent>
+      </Card>
+    )
   }
 
   return (
-    <div className="space-y-6">
-      {/* Overview Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
-        <Card className="shadow-lg border-blue-100 bg-gradient-to-br from-blue-50 to-white">
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium text-blue-900">My Courses</CardTitle>
-            <BookOpen className="h-4 w-4 text-blue-600" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold text-blue-900">{courses.length}</div>
-            <p className="text-xs text-blue-600">Active courses</p>
-          </CardContent>
-        </Card>
+    <div className="p-4">
+      <h2 className="text-3xl font-bold mb-6">Teacher Dashboard</h2>
 
-        <Card className="shadow-lg border-blue-100 bg-gradient-to-br from-blue-50 to-white">
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium text-blue-900">Total Students</CardTitle>
-            <Users className="h-4 w-4 text-blue-600" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold text-blue-900">
-              {courses.reduce((sum, course) => sum + course.students, 0)}
-            </div>
-            <p className="text-xs text-blue-600">Across all courses</p>
-          </CardContent>
-        </Card>
-
-        <Card className="shadow-lg border-blue-100 bg-gradient-to-br from-blue-50 to-white">
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium text-blue-900">Today's Classes</CardTitle>
-            <Calendar className="h-4 w-4 text-blue-600" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold text-blue-900">2</div>
-            <p className="text-xs text-blue-600">Scheduled for today</p>
-          </CardContent>
-        </Card>
-
-        <Card className="shadow-lg border-blue-100 bg-gradient-to-br from-blue-50 to-white">
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium text-blue-900">Current Time</CardTitle>
-            <Clock className="h-4 w-4 text-blue-600" />
-          </CardHeader>
-          <CardContent>
-            <div className="text-lg font-bold text-blue-900">{currentTime.toLocaleTimeString()}</div>
-            <p className="text-xs text-blue-600">{currentTime.toLocaleDateString()}</p>
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* Add Analytics Section before Tabs */}
-      <Card className="shadow-lg border-blue-100">
-        <CardHeader className="bg-gradient-to-r from-blue-50 to-blue-100 border-b border-blue-200">
-          <CardTitle className="text-blue-900">My Course Analytics</CardTitle>
-          <CardDescription className="text-blue-700">Attendance insights for your courses</CardDescription>
+      <Card className="mb-6">
+        <CardHeader>
+          <CardTitle>Record Attendance</CardTitle>
         </CardHeader>
-        <CardContent className="p-6">
-          <AttendanceCharts userRole="teacher" />
-        </CardContent>
-      </Card>
-
-      <Tabs defaultValue="courses" className="space-y-4">
-        <TabsList className="bg-blue-50 border border-blue-200">
-          <TabsTrigger value="courses" className="data-[state=active]:bg-blue-600 data-[state=active]:text-white">
-            My Courses
-          </TabsTrigger>
-          <TabsTrigger value="attendance" className="data-[state=active]:bg-blue-600 data-[state=active]:text-white">
-            Take Attendance
-          </TabsTrigger>
-          <TabsTrigger value="history" className="data-[state=active]:bg-blue-600 data-[state=active]:text-white">
-            Attendance History
-          </TabsTrigger>
-        </TabsList>
-
-        <TabsContent value="courses" className="space-y-4">
-          <Card className="shadow-lg border-blue-100">
-            <CardHeader className="bg-gradient-to-r from-blue-50 to-blue-100 border-b border-blue-200">
-              <CardTitle className="text-blue-900">Course Schedule</CardTitle>
-              <CardDescription className="text-blue-700">Your assigned courses and schedules</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Course</TableHead>
-                    <TableHead>Code</TableHead>
-                    <TableHead>Schedule</TableHead>
-                    <TableHead>Students</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead>Actions</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
+        <CardContent className="space-y-4">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div className="space-y-2">
+              <label htmlFor="course-select" className="block text-sm font-medium text-gray-700">
+                Select Course
+              </label>
+              <Select value={selectedCourseId || ""} onValueChange={setSelectedCourseId}>
+                <SelectTrigger id="course-select">
+                  <SelectValue placeholder="Select a course" />
+                </SelectTrigger>
+                <SelectContent>
                   {courses.map((course) => (
-                    <TableRow key={course.id}>
-                      <TableCell className="font-medium">{course.name}</TableCell>
-                      <TableCell>{course.code}</TableCell>
-                      <TableCell>{course.schedule}</TableCell>
-                      <TableCell>{course.students}</TableCell>
-                      <TableCell>
-                        <Badge
-                          variant={isWithinClassTime(course.schedule) ? "default" : "secondary"}
-                          className={
-                            isWithinClassTime(course.schedule) ? "bg-green-600 text-white" : "bg-gray-200 text-gray-700"
-                          }
-                        >
-                          {isWithinClassTime(course.schedule) ? "Active" : "Scheduled"}
-                        </Badge>
-                      </TableCell>
-                      <TableCell>
-                        <Button
-                          size="sm"
-                          onClick={() => startAttendanceSession(course)}
-                          disabled={!isWithinClassTime(course.schedule)}
-                          className="bg-blue-600 hover:bg-blue-700 disabled:bg-gray-300"
-                        >
-                          Take Attendance
-                        </Button>
-                      </TableCell>
-                    </TableRow>
+                    <SelectItem key={course.id} value={course.id}>
+                      {course.name} ({course.code})
+                    </SelectItem>
                   ))}
-                </TableBody>
-              </Table>
-            </CardContent>
-          </Card>
-        </TabsContent>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-2">
+              <label htmlFor="class-select" className="block text-sm font-medium text-gray-700">
+                Select Class
+              </label>
+              <Select
+                value={selectedClassId || ""}
+                onValueChange={setSelectedClassId}
+                disabled={!selectedCourseId || classes.length === 0}
+              >
+                <SelectTrigger id="class-select">
+                  <SelectValue placeholder="Select a class" />
+                </SelectTrigger>
+                <SelectContent>
+                  {classes.map((cls) => (
+                    <SelectItem key={cls.id} value={cls.id}>
+                      {cls.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-2">
+              <label htmlFor="date-select" className="block text-sm font-medium text-gray-700">
+                Select Date
+              </label>
+              <Popover>
+                <PopoverTrigger asChild>
+                  <Button
+                    variant={"outline"}
+                    className={`w-full justify-start text-left font-normal ${!selectedDate && "text-muted-foreground"}`}
+                  >
+                    <CalendarIcon className="mr-2 h-4 w-4" />
+                    {selectedDate ? format(selectedDate, "PPP") : <span>Pick a date</span>}
+                  </Button>
+                </PopoverTrigger>
+                <PopoverContent className="w-auto p-0">
+                  <Calendar mode="single" selected={selectedDate} onSelect={setSelectedDate} initialFocus />
+                </PopoverContent>
+              </Popover>
+            </div>
+          </div>
 
-        <TabsContent value="attendance" className="space-y-4">
-          {!attendanceSession ? (
-            <Alert>
-              <AlertCircle className="h-4 w-4" />
-              <AlertDescription>
-                Select a course from the "My Courses" tab to start taking attendance. Note: Attendance can only be taken
-                during scheduled class time.
-              </AlertDescription>
-            </Alert>
-          ) : (
-            <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center justify-between">
-                  <span>Taking Attendance - {attendanceSession.name}</span>
-                  <Badge variant="default">
-                    <Play className="h-3 w-3 mr-1" />
-                    Active Session
-                  </Badge>
-                </CardTitle>
-                <CardDescription>
-                  Mark student attendance for {attendanceSession.code} - {currentTime.toLocaleString()}
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-4">
+          {selectedClassId && selectedDate && (
+            <div className="mt-6">
+              <div className="flex justify-between items-center mb-4">
+                <h3 className="text-xl font-semibold">
+                  Attendance for {classes.find((c) => c.id === selectedClassId)?.name} on {format(selectedDate, "PPP")}
+                </h3>
+                <Dialog open={isAddStudentDialogOpen} onOpenChange={setIsAddStudentDialogOpen}>
+                  <DialogTrigger asChild>
+                    <Button size="sm" variant="outline">
+                      Add Student to Class
+                    </Button>
+                  </DialogTrigger>
+                  <DialogContent>
+                    <DialogHeader>
+                      <DialogTitle>Add Student to Class</DialogTitle>
+                      <DialogDescription>Select a student to add to this class.</DialogDescription>
+                    </DialogHeader>
+                    <div className="grid gap-4 py-4">
+                      <div className="space-y-2">
+                        <Label htmlFor="student-to-add">Student</Label>
+                        <Select value={selectedStudentToAdd} onValueChange={setSelectedStudentToAdd}>
+                          <SelectTrigger id="student-to-add">
+                            <SelectValue placeholder="Select a student" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {allStudents
+                              .filter((s) => !studentsInSelectedClass.some((sis) => sis.uid === s.uid))
+                              .map((student) => (
+                                <SelectItem key={student.uid} value={student.uid}>
+                                  {student.firstName} {student.lastName} ({student.matriculeNumber})
+                                </SelectItem>
+                              ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    </div>
+                    <Button onClick={handleAddStudentToClass} disabled={!selectedStudentToAdd}>
+                      Add Student
+                    </Button>
+                  </DialogContent>
+                </Dialog>
+              </div>
+
+              {studentsInSelectedClass.length > 0 ? (
                 <Table>
                   <TableHeader>
                     <TableRow>
                       <TableHead>Student Name</TableHead>
-                      <TableHead>Matricule</TableHead>
-                      <TableHead>Present</TableHead>
-                      <TableHead>Absent</TableHead>
+                      <TableHead>Matricule Number</TableHead>
                       <TableHead>Status</TableHead>
+                      <TableHead className="text-right">Actions</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {studentAttendance.map((student) => (
-                      <TableRow key={student.id}>
-                        <TableCell className="font-medium">{student.name}</TableCell>
-                        <TableCell>{student.matricule}</TableCell>
+                    {studentsInSelectedClass.map((student) => (
+                      <TableRow key={student.uid}>
                         <TableCell>
-                          <Checkbox
-                            checked={student.status === "present"}
-                            onCheckedChange={() => markAttendance(student.id, "present")}
-                          />
+                          {student.firstName} {student.lastName}
                         </TableCell>
+                        <TableCell>{student.matriculeNumber || "N/A"}</TableCell>
                         <TableCell>
-                          <Checkbox
-                            checked={student.status === "absent"}
-                            onCheckedChange={() => markAttendance(student.id, "absent")}
-                          />
+                          <Select
+                            value={attendanceStatuses[student.uid] || "absent"}
+                            onValueChange={(value: "present" | "absent" | "late" | "excused") =>
+                              handleAttendanceChange(student.uid, value)
+                            }
+                          >
+                            <SelectTrigger className="w-[120px]">
+                              <SelectValue placeholder="Select Status" />
+                            </SelectTrigger>
+                            <SelectContent>
+                              <SelectItem value="present">Present</SelectItem>
+                              <SelectItem value="absent">Absent</SelectItem>
+                              <SelectItem value="late">Late</SelectItem>
+                              <SelectItem value="excused">Excused</SelectItem>
+                            </SelectContent>
+                          </Select>
                         </TableCell>
-                        <TableCell>
-                          {student.status === "present" && (
-                            <Badge variant="default">
-                              <CheckCircle className="h-3 w-3 mr-1" />
-                              Present
-                            </Badge>
-                          )}
-                          {student.status === "absent" && (
-                            <Badge variant="destructive">
-                              <XCircle className="h-3 w-3 mr-1" />
-                              Absent
-                            </Badge>
-                          )}
-                          {!student.status && <Badge variant="outline">Pending</Badge>}
+                        <TableCell className="text-right">
+                          <Button
+                            variant="destructive"
+                            size="sm"
+                            onClick={() => handleRemoveStudentFromClass(student.uid)}
+                          >
+                            Remove
+                          </Button>
                         </TableCell>
                       </TableRow>
                     ))}
                   </TableBody>
                 </Table>
-
-                <div className="flex justify-between">
-                  <Button variant="outline" onClick={() => setAttendanceSession(null)}>
-                    Cancel
-                  </Button>
-                  <Button onClick={submitAttendance} disabled={studentAttendance.some((s) => !s.status)}>
-                    Submit Attendance
-                  </Button>
-                </div>
-              </CardContent>
-            </Card>
+              ) : (
+                <p>No students found for this class. Add students using the button above.</p>
+              )}
+              <Button onClick={handleSubmitAttendance} className="mt-4" disabled={studentsInSelectedClass.length === 0}>
+                Submit Attendance
+              </Button>
+            </div>
           )}
-        </TabsContent>
-
-        <TabsContent value="history" className="space-y-4">
-          <Card>
-            <CardHeader>
-              <CardTitle>Attendance History</CardTitle>
-              <CardDescription>Previous attendance records</CardDescription>
-            </CardHeader>
-            <CardContent>
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Date</TableHead>
-                    <TableHead>Course</TableHead>
-                    <TableHead>Present</TableHead>
-                    <TableHead>Absent</TableHead>
-                    <TableHead>Total</TableHead>
-                    <TableHead>Attendance Rate</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  <TableRow>
-                    <TableCell>2024-01-12</TableCell>
-                    <TableCell>Data Structures & Algorithms</TableCell>
-                    <TableCell>42</TableCell>
-                    <TableCell>3</TableCell>
-                    <TableCell>45</TableCell>
-                    <TableCell>
-                      <Badge variant="default">93.3%</Badge>
-                    </TableCell>
-                  </TableRow>
-                  <TableRow>
-                    <TableCell>2024-01-11</TableCell>
-                    <TableCell>Database Systems</TableCell>
-                    <TableCell>35</TableCell>
-                    <TableCell>3</TableCell>
-                    <TableCell>38</TableCell>
-                    <TableCell>
-                      <Badge variant="default">92.1%</Badge>
-                    </TableCell>
-                  </TableRow>
-                </TableBody>
-              </Table>
-            </CardContent>
-          </Card>
-        </TabsContent>
-      </Tabs>
+        </CardContent>
+      </Card>
     </div>
   )
 }

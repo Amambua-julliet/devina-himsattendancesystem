@@ -1,166 +1,147 @@
+// lib/firebase-auth.ts
 import {
-  createUserWithEmailAndPassword,
   signInWithEmailAndPassword,
-  signOut as firebaseSignOut,
+  createUserWithEmailAndPassword,
+  signOut,
+  onAuthStateChanged,
+  sendEmailVerification,
   sendPasswordResetEmail,
-  type User,
 } from "firebase/auth"
-import { doc, setDoc, getDoc } from "firebase/firestore"
+import { doc, getDoc, setDoc, serverTimestamp } from "firebase/firestore"
 import { auth, db } from "./firebase-config"
+import type { UserProfile } from "@/types/user"
 
-export interface UserData {
-  email: string
-  firstName: string
-  lastName: string
-  role: "admin" | "teacher" | "monitor" | "delegate"
-  school: string
-  department: string
-  employeeId?: string
-  matriculeNumber?: string
-  class?: string
-  phone?: string
-  address?: string
-  dateOfBirth?: string
-  isApproved: boolean
-  isActive: boolean
-  createdAt?: Date
-  updatedAt?: Date
+// Helper to convert Firebase Timestamps to JS Dates
+function convertTimestamps(data: any): any {
+  if (data === null || typeof data !== "object") {
+    return data
+  }
+
+  if (data.toDate && typeof data.toDate === "function") {
+    return data.toDate()
+  }
+
+  if (Array.isArray(data)) {
+    return data.map((item) => convertTimestamps(item))
+  }
+
+  const newData: { [key: string]: any } = {}
+  for (const key in data) {
+    if (Object.prototype.hasOwnProperty.call(data, key)) {
+      newData[key] = convertTimestamps(data[key])
+    }
+  }
+  return newData
 }
 
-export interface AuthResult {
-  success: boolean
-  user?: any
-  error?: string
-}
-
-export const signUp = async (userData: UserData, password: string): Promise<AuthResult> => {
+export async function registerUser(
+  userData: Omit<UserProfile, "uid" | "createdAt" | "updatedAt"> & { password: string },
+): Promise<{ success: boolean; error?: string }> {
   try {
-    // Create user account
-    const userCredential = await createUserWithEmailAndPassword(auth, userData.email, password)
+    const userCredential = await createUserWithEmailAndPassword(auth, userData.email, userData.password)
     const user = userCredential.user
 
-    // Save user data to Firestore
-    const userDocData = {
-      ...userData,
-      uid: user.uid,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    }
-
-    await setDoc(doc(db, "users", user.uid), userDocData)
-
-    return {
-      success: true,
-      user: {
+    if (user) {
+      const newUserProfile: UserProfile = {
         uid: user.uid,
-        email: user.email,
-        ...userData,
-      },
+        email: userData.email,
+        firstName: userData.firstName,
+        lastName: userData.lastName,
+        role: userData.role,
+        isApproved: false, // All new users require admin approval
+        isActive: true,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+        ...(userData.employeeId && { employeeId: userData.employeeId }),
+        ...(userData.matriculeNumber && { matriculeNumber: userData.matriculeNumber }),
+        ...(userData.school && { school: userData.school }),
+        ...(userData.department && { department: userData.department }),
+        ...(userData.className && { className: userData.className }),
+        ...(userData.phone && { phone: userData.phone }),
+        ...(userData.address && { address: userData.address }),
+        ...(userData.dateOfBirth && { dateOfBirth: userData.dateOfBirth }),
+      }
+
+      await setDoc(doc(db, "users", user.uid), newUserProfile)
+
+      // Send email verification
+      await sendEmailVerification(user)
+
+      return { success: true }
     }
+    return { success: false, error: "User creation failed." }
   } catch (error: any) {
-    console.error("Sign up error:", error)
-    return {
-      success: false,
-      error: error.message || "Failed to create account",
-    }
+    console.error("Error registering user:", error)
+    return { success: false, error: error.message }
   }
 }
 
-export const signIn = async (email: string, password: string): Promise<AuthResult> => {
+export async function loginUser(
+  email: string,
+  password: string,
+): Promise<{ success: boolean; userProfile?: UserProfile; error?: string }> {
   try {
     const userCredential = await signInWithEmailAndPassword(auth, email, password)
     const user = userCredential.user
 
-    // Get user data from Firestore
-    const userDoc = await getDoc(doc(db, "users", user.uid))
-
-    if (!userDoc.exists()) {
-      return {
-        success: false,
-        error: "User data not found",
+    if (user) {
+      const profileResult = await getUserProfile(user.uid)
+      if (profileResult.success && profileResult.userProfile) {
+        if (!profileResult.userProfile.isApproved) {
+          await signOut(auth) // Log out if not approved
+          return { success: false, error: "Your account is pending admin approval." }
+        }
+        return { success: true, userProfile: profileResult.userProfile }
+      } else {
+        await signOut(auth) // Log out if profile not found
+        return { success: false, error: profileResult.error || "User profile not found." }
       }
     }
-
-    const userData = userDoc.data()
-
-    // Check if user is approved and active
-    if (!userData.isApproved) {
-      return {
-        success: false,
-        error: "Your account is pending approval. Please contact an administrator.",
-      }
-    }
-
-    if (!userData.isActive) {
-      return {
-        success: false,
-        error: "Your account has been deactivated. Please contact an administrator.",
-      }
-    }
-
-    return {
-      success: true,
-      user: {
-        uid: user.uid,
-        email: user.email,
-        ...userData,
-      },
-    }
+    return { success: false, error: "Login failed." }
   } catch (error: any) {
-    console.error("Sign in error:", error)
-    let errorMessage = "Failed to sign in"
-
-    if (error.code === "auth/user-not-found") {
-      errorMessage = "No account found with this email address"
-    } else if (error.code === "auth/wrong-password") {
-      errorMessage = "Incorrect password"
-    } else if (error.code === "auth/invalid-email") {
-      errorMessage = "Invalid email address"
-    } else if (error.code === "auth/too-many-requests") {
-      errorMessage = "Too many failed attempts. Please try again later."
-    }
-
-    return {
-      success: false,
-      error: errorMessage,
-    }
+    console.error("Error logging in:", error)
+    return { success: false, error: error.message }
   }
 }
 
-export const signOut = async (): Promise<AuthResult> => {
+export async function logoutUser(): Promise<{ success: boolean; error?: string }> {
   try {
-    await firebaseSignOut(auth)
+    await signOut(auth)
     return { success: true }
   } catch (error: any) {
-    console.error("Sign out error:", error)
-    return {
-      success: false,
-      error: error.message || "Failed to sign out",
-    }
+    console.error("Error logging out:", error)
+    return { success: false, error: error.message }
   }
 }
 
-export const resetPassword = async (email: string): Promise<AuthResult> => {
+export async function getUserProfile(
+  uid: string,
+): Promise<{ success: boolean; userProfile?: UserProfile; error?: string }> {
+  try {
+    const userDocRef = doc(db, "users", uid)
+    const userDocSnap = await getDoc(userDocRef)
+
+    if (userDocSnap.exists()) {
+      const data = userDocSnap.data()
+      const convertedData = convertTimestamps(data) // Convert timestamps
+      return { success: true, userProfile: convertedData as UserProfile }
+    } else {
+      return { success: false, error: "User profile not found." }
+    }
+  } catch (error: any) {
+    console.error("Error fetching user profile:", error)
+    return { success: false, error: error.message || "Failed to fetch user profile." }
+  }
+}
+
+export async function sendPasswordReset(email: string): Promise<{ success: boolean; error?: string }> {
   try {
     await sendPasswordResetEmail(auth, email)
     return { success: true }
   } catch (error: any) {
-    console.error("Password reset error:", error)
-    let errorMessage = "Failed to send password reset email"
-
-    if (error.code === "auth/user-not-found") {
-      errorMessage = "No account found with this email address"
-    } else if (error.code === "auth/invalid-email") {
-      errorMessage = "Invalid email address"
-    }
-
-    return {
-      success: false,
-      error: errorMessage,
-    }
+    console.error("Error sending password reset email:", error)
+    return { success: false, error: error.message }
   }
 }
 
-export const getCurrentUser = (): User | null => {
-  return auth.currentUser
-}
+export { auth, onAuthStateChanged }

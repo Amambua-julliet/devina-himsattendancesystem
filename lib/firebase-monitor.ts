@@ -1,206 +1,62 @@
-import {
-  collection,
-  doc,
-  addDoc,
-  updateDoc,
-  getDoc,
-  getDocs,
-  query,
-  where,
-  orderBy,
-  serverTimestamp,
-} from "firebase/firestore"
+// lib/firebase-monitor.ts
+import { collection, query, where, getDocs, doc, getDoc } from "firebase/firestore"
 import { db } from "./firebase-config"
+import type { AttendanceRecord, Class, UserProfile } from "@/types/user"
+import { convertTimestamps } from "./firebase-firestore" // Import the helper
 
-// Monitor Functions
-export const getAllActiveCourses = async () => {
+// Get all classes (for monitor to view)
+export async function getAllClassesForMonitor(): Promise<{ success: boolean; data?: Class[]; error?: string }> {
   try {
-    const q = query(collection(db, "courses"), where("isActive", "==", true), orderBy("name"))
+    const q = query(collection(db, "classes"))
     const querySnapshot = await getDocs(q)
-    const courses = querySnapshot.docs.map((doc) => ({
-      id: doc.id,
-      ...doc.data(),
-    }))
-    return { success: true, courses }
-  } catch (error) {
-    console.error("Error getting active courses:", error)
-    return { success: false, error: "Failed to fetch active courses", courses: [] }
+    const classes = querySnapshot.docs.map((doc) => ({ id: doc.id, ...convertTimestamps(doc.data()) }) as Class)
+    return { success: true, data: classes }
+  } catch (error: any) {
+    console.error("Error fetching all classes for monitor:", error)
+    return { success: false, error: error.message }
   }
 }
 
-export const getActiveAttendanceSessions = async () => {
+// Get attendance records for a specific class on a given date
+export async function getAttendanceForClassOnDate(
+  classId: string,
+  date: Date,
+): Promise<{ success: boolean; data?: AttendanceRecord[]; error?: string }> {
   try {
-    // Get today's date
-    const today = new Date().toISOString().split("T")[0]
+    const startOfDay = new Date(date.setHours(0, 0, 0, 0))
+    const endOfDay = new Date(date.setHours(23, 59, 59, 999))
 
-    // Get all attendance sessions for today
     const q = query(
-      collection(db, "attendanceSessions"),
-      where("date", "==", today),
-      where("isActive", "==", true),
-      orderBy("startTime", "desc"),
+      collection(db, "attendanceRecords"),
+      where("classId", "==", classId),
+      where("date", ">=", startOfDay),
+      where("date", "<=", endOfDay),
     )
     const querySnapshot = await getDocs(q)
-    const sessions = querySnapshot.docs.map((doc) => ({
-      id: doc.id,
-      ...doc.data(),
-    }))
-
-    return { success: true, sessions }
-  } catch (error) {
-    console.error("Error getting active attendance sessions:", error)
-    return { success: false, error: "Failed to fetch active sessions", sessions: [] }
-  }
-}
-
-export const pauseAttendanceSession = async (sessionId: string) => {
-  try {
-    await updateDoc(doc(db, "attendanceSessions", sessionId), {
-      isPaused: true,
-      updatedAt: serverTimestamp(),
-      pausedBy: "monitor", // Could be the actual monitor ID
-      pausedAt: serverTimestamp(),
-    })
-    return { success: true }
-  } catch (error) {
-    console.error("Error pausing attendance session:", error)
-    return { success: false, error: "Failed to pause attendance session" }
-  }
-}
-
-export const resumeAttendanceSession = async (sessionId: string) => {
-  try {
-    await updateDoc(doc(db, "attendanceSessions", sessionId), {
-      isPaused: false,
-      updatedAt: serverTimestamp(),
-      resumedBy: "monitor", // Could be the actual monitor ID
-      resumedAt: serverTimestamp(),
-    })
-    return { success: true }
-  } catch (error) {
-    console.error("Error resuming attendance session:", error)
-    return { success: false, error: "Failed to resume attendance session" }
-  }
-}
-
-export const overrideAttendance = async (attendanceData: {
-  sessionId: string
-  courseId: string
-  date: string
-  students: Array<{
-    studentId: string
-    status: "present" | "absent" | "late"
-    notes?: string
-  }>
-  overrideReason: string
-}) => {
-  try {
-    const { sessionId, courseId, date, students, overrideReason } = attendanceData
-
-    // Get course details
-    const courseDoc = await getDoc(doc(db, "courses", courseId))
-    if (!courseDoc.exists()) {
-      return { success: false, error: "Course not found" }
-    }
-    const courseData = courseDoc.data()
-
-    // Create attendance records with override flag
-    const attendancePromises = students.map((student) =>
-      addDoc(collection(db, "attendance"), {
-        courseId,
-        courseName: courseData.name,
-        courseCode: courseData.code,
-        sessionId,
-        studentId: student.studentId,
-        status: student.status,
-        notes: student.notes || "",
-        date,
-        isOverride: true,
-        overrideReason,
-        overrideBy: "monitor", // Could be the actual monitor ID
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      }),
+    const records = querySnapshot.docs.map(
+      (doc) => ({ id: doc.id, ...convertTimestamps(doc.data()) }) as AttendanceRecord,
     )
-
-    await Promise.all(attendancePromises)
-
-    // Update the session to indicate it was overridden
-    await updateDoc(doc(db, "attendanceSessions", sessionId), {
-      wasOverridden: true,
-      overriddenAt: serverTimestamp(),
-      overriddenBy: "monitor", // Could be the actual monitor ID
-      updatedAt: serverTimestamp(),
-    })
-
-    return { success: true }
-  } catch (error) {
-    console.error("Error overriding attendance:", error)
-    return { success: false, error: "Failed to override attendance" }
+    return { success: true, data: records }
+  } catch (error: any) {
+    console.error("Error fetching attendance for class on date:", error)
+    return { success: false, error: error.message }
   }
 }
 
-export const getMonitoringStats = async () => {
+// Get student details by UID
+export async function getStudentProfile(
+  uid: string,
+): Promise<{ success: boolean; data?: UserProfile; error?: string }> {
   try {
-    // Get today's date
-    const today = new Date().toISOString().split("T")[0]
-
-    // Get all sessions for today
-    const sessionsQuery = query(collection(db, "attendanceSessions"), where("date", "==", today))
-    const sessionsSnapshot = await getDocs(sessionsQuery)
-
-    // Count active, paused, and completed sessions
-    const activeSessions = sessionsSnapshot.docs.filter((doc) => doc.data().isActive && !doc.data().isPaused).length
-
-    const pausedSessions = sessionsSnapshot.docs.filter((doc) => doc.data().isActive && doc.data().isPaused).length
-
-    const completedSessions = sessionsSnapshot.docs.filter((doc) => !doc.data().isActive).length
-
-    // Get teacher attendance for today
-    const teacherAttendanceQuery = query(collection(db, "teacherAttendance"), where("date", "==", today))
-    const teacherAttendanceSnapshot = await getDocs(teacherAttendanceQuery)
-
-    const teacherPresent = teacherAttendanceSnapshot.docs.filter((doc) => doc.data().status === "present").length
-
-    const teacherAbsent = teacherAttendanceSnapshot.docs.filter((doc) => doc.data().status === "absent").length
-
-    const teacherLate = teacherAttendanceSnapshot.docs.filter((doc) => doc.data().status === "late").length
-
-    // Get student attendance for today
-    const studentAttendanceQuery = query(collection(db, "attendance"), where("date", "==", today))
-    const studentAttendanceSnapshot = await getDocs(studentAttendanceQuery)
-
-    const studentPresent = studentAttendanceSnapshot.docs.filter((doc) => doc.data().status === "present").length
-
-    const studentAbsent = studentAttendanceSnapshot.docs.filter((doc) => doc.data().status === "absent").length
-
-    const studentLate = studentAttendanceSnapshot.docs.filter((doc) => doc.data().status === "late").length
-
-    return {
-      success: true,
-      stats: {
-        sessions: {
-          active: activeSessions,
-          paused: pausedSessions,
-          completed: completedSessions,
-          total: sessionsSnapshot.size,
-        },
-        teacherAttendance: {
-          present: teacherPresent,
-          absent: teacherAbsent,
-          late: teacherLate,
-          total: teacherAttendanceSnapshot.size,
-        },
-        studentAttendance: {
-          present: studentPresent,
-          absent: studentAbsent,
-          late: studentLate,
-          total: studentAttendanceSnapshot.size,
-        },
-      },
+    const docRef = doc(db, "users", uid)
+    const docSnap = await getDoc(docRef)
+    if (docSnap.exists()) {
+      return { success: true, data: { id: docSnap.id, ...convertTimestamps(docSnap.data()) } as UserProfile }
+    } else {
+      return { success: false, error: "Student profile not found." }
     }
-  } catch (error) {
-    console.error("Error getting monitoring stats:", error)
-    return { success: false, error: "Failed to fetch monitoring statistics" }
+  } catch (error: any) {
+    console.error("Error fetching student profile:", error)
+    return { success: false, error: error.message }
   }
 }
