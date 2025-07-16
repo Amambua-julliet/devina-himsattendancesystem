@@ -1,413 +1,188 @@
-import {
-  collection,
-  doc,
-  addDoc,
-  updateDoc,
-  getDoc,
-  getDocs,
-  query,
-  where,
-  orderBy,
-  limit,
-  serverTimestamp,
-} from "firebase/firestore"
-import { db } from "./firebase-config"
+import { where, orderBy, Timestamp } from "firebase/firestore"
+import { createDocument, getCollection, updateDocument, deleteDocument } from "./firebase-firestore"
+
+export interface AdminResult {
+  success: boolean
+  data?: any
+  error?: string
+}
 
 // User Management
-export const getAllUsers = async () => {
+export const getAllUsers = async (): Promise<AdminResult> => {
   try {
-    const q = query(collection(db, "users"), orderBy("createdAt", "desc"))
-    const querySnapshot = await getDocs(q)
-    const users = querySnapshot.docs.map((doc) => ({
-      id: doc.id,
-      ...doc.data(),
-    }))
-    return { success: true, users }
-  } catch (error) {
-    console.error("Error getting users:", error)
-    return { success: false, error: "Failed to fetch users", users: [] }
+    const result = await getCollection("users", [orderBy("createdAt", "desc")])
+    return result
+  } catch (error: any) {
+    return { success: false, error: error.message }
   }
 }
 
-export const getPendingApprovals = async () => {
+export const approveUser = async (userId: string): Promise<AdminResult> => {
   try {
-    const q = query(
-      collection(db, "users"),
-      where("isApproved", "==", false),
-      where("isActive", "==", true),
-      orderBy("createdAt", "desc"),
-    )
-    const querySnapshot = await getDocs(q)
-    const users = querySnapshot.docs.map((doc) => ({
-      id: doc.id,
-      ...doc.data(),
-    }))
-    return { success: true, users }
-  } catch (error) {
-    console.error("Error getting pending approvals:", error)
-    return { success: false, error: "Failed to fetch pending approvals", users: [] }
-  }
-}
-
-export const approveUser = async (userId: string) => {
-  try {
-    await updateDoc(doc(db, "users", userId), {
+    const result = await updateDocument("users", userId, {
       isApproved: true,
-      updatedAt: serverTimestamp(),
+      approvedAt: Timestamp.now(),
     })
-    return { success: true }
-  } catch (error) {
-    console.error("Error approving user:", error)
-    return { success: false, error: "Failed to approve user" }
+    return result
+  } catch (error: any) {
+    return { success: false, error: error.message }
   }
 }
 
-export const deactivateUser = async (userId: string) => {
+export const rejectUser = async (userId: string, reason?: string): Promise<AdminResult> => {
   try {
-    await updateDoc(doc(db, "users", userId), {
+    const result = await updateDocument("users", userId, {
+      isApproved: false,
       isActive: false,
-      updatedAt: serverTimestamp(),
+      rejectionReason: reason,
+      rejectedAt: Timestamp.now(),
     })
-    return { success: true }
-  } catch (error) {
-    console.error("Error deactivating user:", error)
-    return { success: false, error: "Failed to deactivate user" }
+    return result
+  } catch (error: any) {
+    return { success: false, error: error.message }
   }
 }
 
-export const reactivateUser = async (userId: string) => {
+export const toggleUserStatus = async (userId: string, isActive: boolean): Promise<AdminResult> => {
   try {
-    await updateDoc(doc(db, "users", userId), {
-      isActive: true,
-      updatedAt: serverTimestamp(),
+    const result = await updateDocument("users", userId, {
+      isActive,
+      statusChangedAt: Timestamp.now(),
     })
-    return { success: true }
-  } catch (error) {
-    console.error("Error reactivating user:", error)
-    return { success: false, error: "Failed to reactivate user" }
+    return result
+  } catch (error: any) {
+    return { success: false, error: error.message }
   }
 }
 
 // School Management
 export const createSchool = async (schoolData: {
   name: string
-  code: string
-  address?: string
+  address: string
   phone?: string
   email?: string
   website?: string
-}) => {
+}): Promise<AdminResult> => {
   try {
-    const docRef = await addDoc(collection(db, "schools"), {
-      ...schoolData,
-      departments: [],
-      isActive: true,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    })
-    return { success: true, id: docRef.id }
-  } catch (error) {
-    console.error("Error creating school:", error)
-    return { success: false, error: "Failed to create school" }
+    const result = await createDocument("schools", schoolData)
+    return result
+  } catch (error: any) {
+    return { success: false, error: error.message }
   }
 }
 
-export const getAllSchools = async () => {
+export const getAllSchools = async (): Promise<AdminResult> => {
   try {
-    const q = query(collection(db, "schools"), orderBy("name"))
-    const querySnapshot = await getDocs(q)
-    const schools = querySnapshot.docs.map((doc) => ({
-      id: doc.id,
-      ...doc.data(),
-    }))
-    return { success: true, schools }
-  } catch (error) {
-    console.error("Error getting schools:", error)
-    return { success: false, error: "Failed to fetch schools", schools: [] }
+    const result = await getCollection("schools", [orderBy("name")])
+    return { success: true, schools: result.data }
+  } catch (error: any) {
+    return { success: false, error: error.message }
   }
 }
 
-export const updateSchool = async (schoolId: string, updates: any) => {
+export const updateSchool = async (schoolId: string, schoolData: any): Promise<AdminResult> => {
   try {
-    await updateDoc(doc(db, "schools", schoolId), {
-      ...updates,
-      updatedAt: serverTimestamp(),
-    })
-    return { success: true }
-  } catch (error) {
-    console.error("Error updating school:", error)
-    return { success: false, error: "Failed to update school" }
+    const result = await updateDocument("schools", schoolId, schoolData)
+    return result
+  } catch (error: any) {
+    return { success: false, error: error.message }
   }
 }
 
-export const deleteSchool = async (schoolId: string) => {
+export const deleteSchool = async (schoolId: string): Promise<AdminResult> => {
   try {
-    // Instead of actually deleting, mark as inactive
-    await updateDoc(doc(db, "schools", schoolId), {
-      isActive: false,
-      updatedAt: serverTimestamp(),
-    })
-    return { success: true }
-  } catch (error) {
-    console.error("Error deleting school:", error)
-    return { success: false, error: "Failed to delete school" }
+    const result = await deleteDocument("schools", schoolId)
+    return result
+  } catch (error: any) {
+    return { success: false, error: error.message }
   }
 }
 
 // Department Management
 export const createDepartment = async (departmentData: {
   name: string
-  code: string
   schoolId: string
-  head?: string
-}) => {
+  description?: string
+  headOfDepartment?: string
+}): Promise<AdminResult> => {
   try {
-    const docRef = await addDoc(collection(db, "departments"), {
-      ...departmentData,
-      isActive: true,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    })
-
-    // Update the school document to include this department
-    const schoolDoc = await getDoc(doc(db, "schools", departmentData.schoolId))
-    if (schoolDoc.exists()) {
-      const schoolData = schoolDoc.data()
-      const departments = schoolData.departments || []
-      departments.push(docRef.id)
-
-      await updateDoc(doc(db, "schools", departmentData.schoolId), {
-        departments,
-        updatedAt: serverTimestamp(),
-      })
-    }
-
-    return { success: true, id: docRef.id }
-  } catch (error) {
-    console.error("Error creating department:", error)
-    return { success: false, error: "Failed to create department" }
+    const result = await createDocument("departments", departmentData)
+    return result
+  } catch (error: any) {
+    return { success: false, error: error.message }
   }
 }
 
-export const getDepartmentsBySchool = async (schoolId: string) => {
+export const getDepartmentsBySchool = async (schoolId: string): Promise<AdminResult> => {
   try {
-    const q = query(
-      collection(db, "departments"),
-      where("schoolId", "==", schoolId),
-      where("isActive", "==", true),
-      orderBy("name"),
-    )
-    const querySnapshot = await getDocs(q)
-    const departments = querySnapshot.docs.map((doc) => ({
-      id: doc.id,
-      ...doc.data(),
-    }))
-    return { success: true, departments }
-  } catch (error) {
-    console.error("Error getting departments:", error)
-    return { success: false, error: "Failed to fetch departments", departments: [] }
+    const result = await getCollection("departments", [where("schoolId", "==", schoolId), orderBy("name")])
+    return { success: true, departments: result.data }
+  } catch (error: any) {
+    return { success: false, error: error.message }
   }
 }
 
-export const getAllDepartments = async () => {
+export const getAllDepartments = async (): Promise<AdminResult> => {
   try {
-    const q = query(collection(db, "departments"), where("isActive", "==", true), orderBy("name"))
-    const querySnapshot = await getDocs(q)
-    const departments = querySnapshot.docs.map((doc) => ({
-      id: doc.id,
-      ...doc.data(),
-    }))
-    return { success: true, departments }
-  } catch (error) {
-    console.error("Error getting departments:", error)
-    return { success: false, error: "Failed to fetch departments", departments: [] }
+    const result = await getCollection("departments", [orderBy("name")])
+    return { success: true, departments: result.data }
+  } catch (error: any) {
+    return { success: false, error: error.message }
   }
 }
 
-export const updateDepartment = async (departmentId: string, updates: any) => {
+export const updateDepartment = async (departmentId: string, departmentData: any): Promise<AdminResult> => {
   try {
-    await updateDoc(doc(db, "departments", departmentId), {
-      ...updates,
-      updatedAt: serverTimestamp(),
-    })
-    return { success: true }
-  } catch (error) {
-    console.error("Error updating department:", error)
-    return { success: false, error: "Failed to update department" }
+    const result = await updateDocument("departments", departmentId, departmentData)
+    return result
+  } catch (error: any) {
+    return { success: false, error: error.message }
   }
 }
 
-export const deleteDepartment = async (departmentId: string, schoolId: string) => {
+export const deleteDepartment = async (departmentId: string): Promise<AdminResult> => {
   try {
-    // Mark department as inactive
-    await updateDoc(doc(db, "departments", departmentId), {
-      isActive: false,
-      updatedAt: serverTimestamp(),
-    })
-
-    // Remove from school's departments array
-    const schoolDoc = await getDoc(doc(db, "schools", schoolId))
-    if (schoolDoc.exists()) {
-      const schoolData = schoolDoc.data()
-      const departments = schoolData.departments || []
-      const updatedDepartments = departments.filter((id) => id !== departmentId)
-
-      await updateDoc(doc(db, "schools", schoolId), {
-        departments: updatedDepartments,
-        updatedAt: serverTimestamp(),
-      })
-    }
-
-    return { success: true }
-  } catch (error) {
-    console.error("Error deleting department:", error)
-    return { success: false, error: "Failed to delete department" }
-  }
-}
-
-// Semester Management
-export const createSemester = async (semesterData: {
-  name: string
-  startDate: string
-  endDate: string
-  isActive: boolean
-}) => {
-  try {
-    // If this semester is active, deactivate all other semesters
-    if (semesterData.isActive) {
-      const activeSemesters = query(collection(db, "semesters"), where("isActive", "==", true))
-      const querySnapshot = await getDocs(activeSemesters)
-
-      // Batch update to deactivate all active semesters
-      const updatePromises = querySnapshot.docs.map((doc) =>
-        updateDoc(doc.ref, { isActive: false, updatedAt: serverTimestamp() }),
-      )
-
-      await Promise.all(updatePromises)
-    }
-
-    const docRef = await addDoc(collection(db, "semesters"), {
-      ...semesterData,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    })
-
-    return { success: true, id: docRef.id }
-  } catch (error) {
-    console.error("Error creating semester:", error)
-    return { success: false, error: "Failed to create semester" }
-  }
-}
-
-export const getAllSemesters = async () => {
-  try {
-    const q = query(collection(db, "semesters"), orderBy("startDate", "desc"))
-    const querySnapshot = await getDocs(q)
-    const semesters = querySnapshot.docs.map((doc) => ({
-      id: doc.id,
-      ...doc.data(),
-    }))
-    return { success: true, semesters }
-  } catch (error) {
-    console.error("Error getting semesters:", error)
-    return { success: false, error: "Failed to fetch semesters", semesters: [] }
-  }
-}
-
-export const getActiveSemester = async () => {
-  try {
-    const q = query(collection(db, "semesters"), where("isActive", "==", true), limit(1))
-    const querySnapshot = await getDocs(q)
-
-    if (querySnapshot.empty) {
-      return { success: false, error: "No active semester found" }
-    }
-
-    const semester = {
-      id: querySnapshot.docs[0].id,
-      ...querySnapshot.docs[0].data(),
-    }
-
-    return { success: true, semester }
-  } catch (error) {
-    console.error("Error getting active semester:", error)
-    return { success: false, error: "Failed to fetch active semester" }
-  }
-}
-
-export const updateSemester = async (semesterId: string, updates: any) => {
-  try {
-    // If setting this semester to active, deactivate all others
-    if (updates.isActive) {
-      const activeSemesters = query(collection(db, "semesters"), where("isActive", "==", true))
-      const querySnapshot = await getDocs(activeSemesters)
-
-      const updatePromises = querySnapshot.docs
-        .filter((doc) => doc.id !== semesterId) // Don't deactivate the current one
-        .map((doc) => updateDoc(doc.ref, { isActive: false, updatedAt: serverTimestamp() }))
-
-      await Promise.all(updatePromises)
-    }
-
-    await updateDoc(doc(db, "semesters", semesterId), {
-      ...updates,
-      updatedAt: serverTimestamp(),
-    })
-
-    return { success: true }
-  } catch (error) {
-    console.error("Error updating semester:", error)
-    return { success: false, error: "Failed to update semester" }
+    const result = await deleteDocument("departments", departmentId)
+    return result
+  } catch (error: any) {
+    return { success: false, error: error.message }
   }
 }
 
 // Dashboard Statistics
-export const getDashboardStats = async () => {
+export const getDashboardStats = async (): Promise<AdminResult> => {
   try {
-    // Get counts of various entities
-    const schoolsQuery = query(collection(db, "schools"), where("isActive", "==", true))
-    const schoolsSnapshot = await getDocs(schoolsQuery)
+    const [schoolsResult, usersResult, departmentsResult] = await Promise.all([
+      getCollection("schools"),
+      getCollection("users"),
+      getCollection("departments"),
+    ])
 
-    const departmentsQuery = query(collection(db, "departments"), where("isActive", "==", true))
-    const departmentsSnapshot = await getDocs(departmentsQuery)
-
-    const teachersQuery = query(collection(db, "users"), where("role", "==", "teacher"))
-    const teachersSnapshot = await getDocs(teachersQuery)
-
-    const studentsQuery = query(collection(db, "users"), where("role", "==", "student"))
-    const studentsSnapshot = await getDocs(studentsQuery)
-
-    const coursesQuery = query(collection(db, "courses"), where("isActive", "==", true))
-    const coursesSnapshot = await getDocs(coursesQuery)
-
-    // Get recent attendance statistics
-    const today = new Date().toISOString().split("T")[0]
-    const attendanceQuery = query(collection(db, "attendance"), where("date", "==", today))
-    const attendanceSnapshot = await getDocs(attendanceQuery)
-
-    // Calculate attendance percentage
-    const presentCount = attendanceSnapshot.docs.filter((doc) => doc.data().status === "present").length
-    const totalCount = attendanceSnapshot.size
-    const attendanceRate = totalCount > 0 ? (presentCount / totalCount) * 100 : 0
-
-    return {
-      success: true,
-      stats: {
-        schoolCount: schoolsSnapshot.size,
-        departmentCount: departmentsSnapshot.size,
-        teacherCount: teachersSnapshot.size,
-        studentCount: studentsSnapshot.size,
-        courseCount: coursesSnapshot.size,
-        todayAttendance: {
-          total: totalCount,
-          present: presentCount,
-          absent: totalCount - presentCount,
-          rate: attendanceRate.toFixed(1),
-        },
-      },
+    if (!schoolsResult.success || !usersResult.success || !departmentsResult.success) {
+      return { success: false, error: "Failed to fetch dashboard statistics" }
     }
-  } catch (error) {
-    console.error("Error getting dashboard stats:", error)
-    return { success: false, error: "Failed to fetch dashboard statistics" }
+
+    const users = usersResult.data || []
+    const schools = schoolsResult.data || []
+    const departments = departmentsResult.data || []
+
+    const stats = {
+      totalSchools: schools.length,
+      totalDepartments: departments.length,
+      totalUsers: users.length,
+      pendingApprovals: users.filter((user: any) => !user.isApproved).length,
+      activeUsers: users.filter((user: any) => user.isActive).length,
+      usersByRole: {
+        admin: users.filter((user: any) => user.role === "admin").length,
+        teacher: users.filter((user: any) => user.role === "teacher").length,
+        monitor: users.filter((user: any) => user.role === "monitor").length,
+        delegate: users.filter((user: any) => user.role === "delegate").length,
+      },
+      recentUsers: users.sort((a: any, b: any) => b.createdAt?.seconds - a.createdAt?.seconds).slice(0, 5),
+    }
+
+    return { success: true, data: stats }
+  } catch (error: any) {
+    return { success: false, error: error.message }
   }
 }

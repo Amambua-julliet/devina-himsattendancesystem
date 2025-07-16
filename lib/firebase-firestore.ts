@@ -1,76 +1,97 @@
 import {
   collection,
   doc,
-  addDoc,
-  updateDoc,
-  deleteDoc,
   getDoc,
   getDocs,
+  setDoc,
+  updateDoc,
+  deleteDoc,
   query,
-  serverTimestamp,
-  onSnapshot,
-  type Timestamp,
+  where,
+  Timestamp,
+  addDoc,
 } from "firebase/firestore"
 import { db } from "./firebase-config"
 
-// Generic Firestore operations
-export const createDocument = async (collectionName: string, data: any) => {
+export interface FirestoreResult {
+  success: boolean
+  data?: any
+  error?: string
+}
+
+// Generic CRUD operations
+export const createDocument = async (collectionName: string, data: any, docId?: string): Promise<FirestoreResult> => {
   try {
-    const docRef = await addDoc(collection(db, collectionName), {
+    const docData = {
       ...data,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    })
-    return { success: true, id: docRef.id }
-  } catch (error) {
+      createdAt: Timestamp.now(),
+      updatedAt: Timestamp.now(),
+    }
+
+    if (docId) {
+      await setDoc(doc(db, collectionName, docId), docData)
+      return { success: true, data: { id: docId, ...docData } }
+    } else {
+      const docRef = await addDoc(collection(db, collectionName), docData)
+      return { success: true, data: { id: docRef.id, ...docData } }
+    }
+  } catch (error: any) {
     console.error(`Error creating document in ${collectionName}:`, error)
-    return { success: false, error: `Failed to create ${collectionName}` }
+    return { success: false, error: error.message }
   }
 }
 
-export const updateDocument = async (collectionName: string, docId: string, data: any) => {
+export const getDocument = async (collectionName: string, docId: string): Promise<FirestoreResult> => {
   try {
-    await updateDoc(doc(db, collectionName, docId), {
-      ...data,
-      updatedAt: serverTimestamp(),
-    })
-    return { success: true }
-  } catch (error) {
-    console.error(`Error updating document in ${collectionName}:`, error)
-    return { success: false, error: `Failed to update ${collectionName}` }
-  }
-}
+    const docRef = doc(db, collectionName, docId)
+    const docSnap = await getDoc(docRef)
 
-export const deleteDocument = async (collectionName: string, docId: string) => {
-  try {
-    await deleteDoc(doc(db, collectionName, docId))
-    return { success: true }
-  } catch (error) {
-    console.error(`Error deleting document from ${collectionName}:`, error)
-    return { success: false, error: `Failed to delete ${collectionName}` }
-  }
-}
-
-export const getDocument = async (collectionName: string, docId: string) => {
-  try {
-    const docSnap = await getDoc(doc(db, collectionName, docId))
     if (docSnap.exists()) {
-      return { success: true, data: { id: docSnap.id, ...docSnap.data() } }
+      return {
+        success: true,
+        data: { id: docSnap.id, ...docSnap.data() },
+      }
     } else {
       return { success: false, error: "Document not found" }
     }
-  } catch (error) {
+  } catch (error: any) {
     console.error(`Error getting document from ${collectionName}:`, error)
-    return { success: false, error: `Failed to get ${collectionName}` }
+    return { success: false, error: error.message }
   }
 }
 
-export const getDocuments = async (collectionName: string, conditions?: any[]) => {
+export const updateDocument = async (collectionName: string, docId: string, data: any): Promise<FirestoreResult> => {
+  try {
+    const docRef = doc(db, collectionName, docId)
+    const updateData = {
+      ...data,
+      updatedAt: Timestamp.now(),
+    }
+
+    await updateDoc(docRef, updateData)
+    return { success: true, data: { id: docId, ...updateData } }
+  } catch (error: any) {
+    console.error(`Error updating document in ${collectionName}:`, error)
+    return { success: false, error: error.message }
+  }
+}
+
+export const deleteDocument = async (collectionName: string, docId: string): Promise<FirestoreResult> => {
+  try {
+    await deleteDoc(doc(db, collectionName, docId))
+    return { success: true }
+  } catch (error: any) {
+    console.error(`Error deleting document from ${collectionName}:`, error)
+    return { success: false, error: error.message }
+  }
+}
+
+export const getCollection = async (collectionName: string, queryConstraints?: any[]): Promise<FirestoreResult> => {
   try {
     let q = collection(db, collectionName)
 
-    if (conditions && conditions.length > 0) {
-      q = query(q, ...conditions) as any
+    if (queryConstraints && queryConstraints.length > 0) {
+      q = query(collection(db, collectionName), ...queryConstraints) as any
     }
 
     const querySnapshot = await getDocs(q)
@@ -80,66 +101,21 @@ export const getDocuments = async (collectionName: string, conditions?: any[]) =
     }))
 
     return { success: true, data: documents }
-  } catch (error) {
-    console.error(`Error getting documents from ${collectionName}:`, error)
-    return { success: false, error: `Failed to get ${collectionName}`, data: [] }
+  } catch (error: any) {
+    console.error(`Error getting collection ${collectionName}:`, error)
+    return { success: false, error: error.message }
   }
 }
 
-// Real-time listeners
-export const subscribeToCollection = (collectionName: string, callback: (data: any[]) => void, conditions?: any[]) => {
-  try {
-    let q = collection(db, collectionName)
-
-    if (conditions && conditions.length > 0) {
-      q = query(q, ...conditions) as any
-    }
-
-    const unsubscribe = onSnapshot(q, (querySnapshot) => {
-      const documents = querySnapshot.docs.map((doc) => ({
-        id: doc.id,
-        ...doc.data(),
-      }))
-      callback(documents)
-    })
-
-    return unsubscribe
-  } catch (error) {
-    console.error(`Error subscribing to ${collectionName}:`, error)
-    return () => {}
-  }
+// Specific helper functions
+export const getUsersByRole = async (role: string): Promise<FirestoreResult> => {
+  return getCollection("users", [where("role", "==", role)])
 }
 
-export const subscribeToDocument = (collectionName: string, docId: string, callback: (data: any) => void) => {
-  try {
-    const unsubscribe = onSnapshot(doc(db, collectionName, docId), (doc) => {
-      if (doc.exists()) {
-        callback({ id: doc.id, ...doc.data() })
-      } else {
-        callback(null)
-      }
-    })
-
-    return unsubscribe
-  } catch (error) {
-    console.error(`Error subscribing to document in ${collectionName}:`, error)
-    return () => {}
-  }
+export const getPendingUsers = async (): Promise<FirestoreResult> => {
+  return getCollection("users", [where("isApproved", "==", false)])
 }
 
-// Utility functions
-export const formatTimestamp = (timestamp: Timestamp | any): string => {
-  if (!timestamp) return ""
-  if (timestamp.toDate) {
-    return timestamp.toDate().toLocaleDateString()
-  }
-  return new Date(timestamp).toLocaleDateString()
-}
-
-export const formatDateTime = (timestamp: Timestamp | any): string => {
-  if (!timestamp) return ""
-  if (timestamp.toDate) {
-    return timestamp.toDate().toLocaleString()
-  }
-  return new Date(timestamp).toLocaleString()
+export const getActiveUsers = async (): Promise<FirestoreResult> => {
+  return getCollection("users", [where("isActive", "==", true)])
 }
