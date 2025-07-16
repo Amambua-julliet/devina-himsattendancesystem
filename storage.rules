@@ -1,0 +1,40 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    // User profile images
+    match /users/{userId}/profile/{allPaths=**} {
+      allow read, write: if request.auth != null && request.auth.uid == userId;
+    }
+    
+    // Course materials
+    match /courses/{courseId}/{allPaths=**} {
+      allow read: if request.auth != null;
+      allow write: if request.auth != null && 
+        exists(/databases/(default)/documents/users/$(request.auth.uid)) &&
+        get(/databases/(default)/documents/users/$(request.auth.uid)).data.role in ['teacher', 'admin'] &&
+        get(/databases/(default)/documents/users/$(request.auth.uid)).data.isApproved == true;
+    }
+    
+    // School documents
+    match /schools/{schoolId}/{allPaths=**} {
+      allow read: if request.auth != null;
+      allow write: if request.auth != null && 
+        exists(/databases/(default)/documents/users/$(request.auth.uid)) &&
+        get(/databases/(default)/documents/users/$(request.auth.uid)).data.role == 'admin' &&
+        get(/databases/(default)/documents/users/$(request.auth.uid)).data.isApproved == true;
+    }
+    
+    // Reports and exports
+    match /reports/{allPaths=**} {
+      allow read: if request.auth != null && 
+        exists(/databases/(default)/documents/users/$(request.auth.uid)) &&
+        get(/databases/(default)/documents/users/$(request.auth.uid)).data.role in ['admin', 'monitor'] &&
+        get(/databases/(default)/documents/users/$(request.auth.uid)).data.isApproved == true;
+      
+      allow write: if request.auth != null && 
+        exists(/databases/(default)/documents/users/$(request.auth.uid)) &&
+        get(/databases/(default)/documents/users/$(request.auth.uid)).data.role == 'admin' &&
+        get(/databases/(default)/documents/users/$(request.auth.uid)).data.isApproved == true;
+    }
+  }
+}

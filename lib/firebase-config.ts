@@ -1,33 +1,24 @@
-// Firebase configuration and initialization
-// This would contain your actual Firebase config in a real application
+import { initializeApp } from "firebase/app"
+import { getAuth } from "firebase/auth"
+import { getFirestore } from "firebase/firestore"
+import { getStorage } from "firebase/storage"
 
-export const firebaseConfig = {
-  apiKey: "your-api-key",
-  authDomain: "your-project.firebaseapp.com",
-  projectId: "your-project-id",
-  storageBucket: "your-project.appspot.com",
-  messagingSenderId: "123456789",
-  appId: "your-app-id",
-}
+const firebaseConfig = {
+  apiKey: "AIzaSyCD5gdYKhWWGAMYsiF06MVxRULEC2Z2hNE",
+  authDomain: "attendance-hub-69abc.firebaseapp.com",
+  projectId: "attendance-hub-69abc",
+  storageBucket: "attendance-hub-69abc.firebasestorage.app",
+  messagingSenderId: "426846410572",
+  appId: "1:426846410572:web:af468658c986128fac21e9",
+  measurementId: "G-794QZL9DK9"
+};
 
-// Mock Firebase functions for demo purposes
-export const mockFirebaseAuth = {
-  signIn: async (email: string, password: string, role: string) => {
-    // Mock authentication logic
-    return { success: true, user: { email, role } }
-  },
-  signOut: async () => {
-    return { success: true }
-  },
-}
+// Initialize Firebase
+const app = initializeApp(firebaseConfig)
 
-export const mockFirestore = {
-  collection: (name: string) => ({
-    add: async (data: any) => ({ id: Date.now().toString(), ...data }),
-    get: async () => ({ docs: [] }),
-    doc: (id: string) => ({
-      update: async (data: any) => ({ success: true }),
-      delete: async () => ({ success: true }),
-    }),
-  }),
-}
+// Initialize Firebase services
+export const auth = getAuth(app)
+export const db = getFirestore(app)
+export const storage = getStorage(app)
+
+export default app

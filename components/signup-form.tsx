@@ -9,8 +9,10 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
-import { GraduationCap, Users, UserCheck, Monitor, Shield, ArrowLeft } from "lucide-react"
+import { GraduationCap, Users, UserCheck, Monitor, Shield, ArrowLeft, Loader2 } from "lucide-react"
 import { Badge } from "@/components/ui/badge"
+import { createUser } from "@/lib/firebase-auth"
+import { toast } from "@/hooks/use-toast"
 
 interface SignupFormProps {
   onSignup: (userData: any) => void
@@ -19,6 +21,7 @@ interface SignupFormProps {
 
 export default function SignupForm({ onSignup, onBackToLogin }: SignupFormProps) {
   const [selectedRole, setSelectedRole] = useState("")
+  const [isLoading, setIsLoading] = useState(false)
   const [formData, setFormData] = useState({
     firstName: "",
     lastName: "",
@@ -125,16 +128,54 @@ export default function SignupForm({ onSignup, onBackToLogin }: SignupFormProps)
     return Object.keys(newErrors).length === 0
   }
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (validateForm()) {
+    if (!validateForm()) return
+
+    setIsLoading(true)
+
+    try {
       const userData = {
-        ...formData,
-        role: selectedRole,
-        id: `${selectedRole}_${Date.now()}`,
-        createdAt: new Date().toISOString(),
+        firstName: formData.firstName,
+        lastName: formData.lastName,
+        email: formData.email,
+        role: selectedRole as "admin" | "teacher" | "monitor" | "delegate",
+        department: formData.department,
+        school: formData.school,
+        employeeId: formData.employeeId,
+        matriculeNumber: formData.matriculeNumber,
+        class: formData.class,
+        phone: formData.phone,
+        address: formData.address,
+        dateOfBirth: formData.dateOfBirth,
       }
-      onSignup(userData)
+
+      const result = await createUser(userData, formData.password)
+
+      if (result.success) {
+        toast({
+          title: "Account created successfully!",
+          description:
+            selectedRole === "admin"
+              ? "You can now sign in to your account."
+              : "Your account is pending approval. You'll be notified once approved.",
+        })
+        onSignup(result.user)
+      } else {
+        toast({
+          title: "Error creating account",
+          description: result.error,
+          variant: "destructive",
+        })
+      }
+    } catch (error) {
+      toast({
+        title: "Error creating account",
+        description: "An unexpected error occurred. Please try again.",
+        variant: "destructive",
+      })
+    } finally {
+      setIsLoading(false)
     }
   }
 
@@ -464,8 +505,15 @@ export default function SignupForm({ onSignup, onBackToLogin }: SignupFormProps)
               />
             </div>
 
-            <Button type="submit" className="w-full bg-blue-600 hover:bg-blue-700">
-              Create Account
+            <Button type="submit" className="w-full bg-blue-600 hover:bg-blue-700" disabled={isLoading}>
+              {isLoading ? (
+                <>
+                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  Creating Account...
+                </>
+              ) : (
+                "Create Account"
+              )}
             </Button>
           </form>
 

@@ -1,0 +1,115 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Users collection
+    match /users/{userId} {
+      // Users can read their own profile
+      allow read: if request.auth != null && request.auth.uid == userId;
+      
+      // Admins can read/write all user profiles
+      allow read, write: if request.auth != null && 
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin' &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isApproved == true;
+      
+      // Allow user creation during signup
+      allow create: if request.auth != null && request.auth.uid == userId;
+      
+      // Teachers and monitors can read users in their department
+      allow read: if request.auth != null && 
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['teacher', 'monitor'] &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isApproved == true &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.department == resource.data.department;
+    }
+    
+    // Attendance collection
+    match /attendance/{attendanceId} {
+      // Teachers can create and read attendance for their courses
+      allow create, read: if request.auth != null && 
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'teacher' &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isApproved == true;
+      
+      // Monitors can read all attendance in their department
+      allow read: if request.auth != null && 
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'monitor' &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isApproved == true;
+      
+      // Admins can read/write all attendance
+      allow read, write: if request.auth != null && 
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin' &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isApproved == true;
+      
+      // Students can read their own attendance
+      allow read: if request.auth != null && 
+        request.auth.uid == resource.data.studentId;
+    }
+    
+    // Teacher attendance collection
+    match /teacherAttendance/{attendanceId} {
+      // Class delegates can create teacher attendance
+      allow create: if request.auth != null && 
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'delegate' &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isApproved == true;
+      
+      // Teachers can read their own attendance
+      allow read: if request.auth != null && 
+        request.auth.uid == resource.data.teacherId;
+      
+      // Monitors and admins can read all teacher attendance
+      allow read: if request.auth != null && 
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['monitor', 'admin'] &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isApproved == true;
+    }
+    
+    // Courses collection
+    match /courses/{courseId} {
+      // Teachers can create and manage their courses
+      allow create, update: if request.auth != null && 
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'teacher' &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isApproved == true;
+      
+      // Teachers can read courses in their department
+      allow read: if request.auth != null && 
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'teacher' &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isApproved == true &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.department == resource.data.department;
+      
+      // Monitors can read all courses in their department
+      allow read: if request.auth != null && 
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'monitor' &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isApproved == true &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.department == resource.data.department;
+      
+      // Admins can read/write all courses
+      allow read, write: if request.auth != null && 
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin' &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isApproved == true;
+      
+      // Students can read courses they're enrolled in
+      allow read: if request.auth != null && 
+        request.auth.uid in resource.data.students;
+    }
+    
+    // Schools collection
+    match /schools/{schoolId} {
+      // Admins can read/write schools
+      allow read, write: if request.auth != null && 
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin' &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isApproved == true;
+      
+      // All authenticated users can read schools
+      allow read: if request.auth != null;
+    }
+  }
+}
