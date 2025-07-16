@@ -1,214 +1,145 @@
-import { 
-  collection, 
-  doc, 
-  addDoc, 
-  updateDoc, 
-  deleteDoc, 
-  getDoc, 
-  getDocs, 
-  query, 
-  where, 
-  orderBy, 
-  limit,
+import {
+  collection,
+  doc,
+  addDoc,
+  updateDoc,
+  deleteDoc,
+  getDoc,
+  getDocs,
+  query,
   serverTimestamp,
-  Timestamp
+  onSnapshot,
+  type Timestamp,
 } from "firebase/firestore"
 import { db } from "./firebase-config"
 
-// Attendance Management
-export const markStudentAttendance = async (attendanceData: {
-  studentId: string
-  courseId: string
-  teacherId: string
-  status: "present" | "absent" | "late"
-  date: string
-  notes?: string
-}) => {
+// Generic Firestore operations
+export const createDocument = async (collectionName: string, data: any) => {
   try {
-    const docRef = await addDoc(collection(db, "attendance"), {
-      ...attendanceData,
-      timestamp: serverTimestamp(),
-      createdAt: serverTimestamp()
-    })
-    return { success: true, id: docRef.id }
-  } catch (error) {
-    return { success: false, error: "Failed to mark attendance" }
-  }
-}
-
-export const markTeacherAttendance = async (attendanceData: {
-  teacherId: string
-  courseId: string
-  delegateId: string
-  status: "present" | "absent" | "late"
-  date: string
-  notes?: string
-}) => {
-  try {
-    const docRef = await addDoc(collection(db, "teacherAttendance"), {
-      ...attendanceData,
-      timestamp: serverTimestamp(),
-      createdAt: serverTimestamp()
-    })
-    return { success: true, id: docRef.id }
-  } catch (error) {
-    return { success: false, error: "Failed to mark teacher attendance" }
-  }
-}
-
-// Course Management
-export const createCourse = async (courseData: {
-  name: string
-  code: string
-  department: string
-  school: string
-  teacherId: string
-  schedule: any[]
-  students: string[]
-}) => {
-  try {
-    const docRef = await addDoc(collection(db, "courses"), {
-      ...courseData,
-      isActive: true,
+    const docRef = await addDoc(collection(db, collectionName), {
+      ...data,
       createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp()
+      updatedAt: serverTimestamp(),
     })
     return { success: true, id: docRef.id }
   } catch (error) {
-    return { success: false, error: "Failed to create course" }
+    console.error(`Error creating document in ${collectionName}:`, error)
+    return { success: false, error: `Failed to create ${collectionName}` }
   }
 }
 
-export const getCoursesByTeacher = async (teacherId: string) => {
+export const updateDocument = async (collectionName: string, docId: string, data: any) => {
   try {
-    const q = query(
-      collection(db, "courses"),
-      where("teacherId", "==", teacherId),
-      where("isActive", "==", true)
-    )
-    const querySnapshot = await getDocs(q)
-    const courses = querySnapshot.docs.map(doc => ({
-      id: doc.id,
-      ...doc.data()
-    }))
-    return { success: true, courses }
-  } catch (error) {
-    return { success: false, error: "Failed to fetch courses" }
-  }
-}
-
-// User Management
-export const getUsersByRole = async (role: string) => {
-  try {
-    const q = query(
-      collection(db, "users"),
-      where("role", "==", role),
-      where("isActive", "==", true)
-    )
-    const querySnapshot = await getDocs(q)
-    const users = querySnapshot.docs.map(doc => ({
-      id: doc.id,
-      ...doc.data()
-    }))
-    return { success: true, users }
-  } catch (error) {
-    return { success: false, error: "Failed to fetch users" }
-  }
-}
-
-export const approveUser = async (userId: string) => {
-  try {
-    await updateDoc(doc(db, "users", userId), {
-      isApproved: true,
-      updatedAt: serverTimestamp()
+    await updateDoc(doc(db, collectionName, docId), {
+      ...data,
+      updatedAt: serverTimestamp(),
     })
     return { success: true }
   } catch (error) {
-    return { success: false, error: "Failed to approve user" }
+    console.error(`Error updating document in ${collectionName}:`, error)
+    return { success: false, error: `Failed to update ${collectionName}` }
   }
 }
 
-export const deactivateUser = async (userId: string) => {
+export const deleteDocument = async (collectionName: string, docId: string) => {
   try {
-    await updateDoc(doc(db, "users", userId), {
-      isActive: false,
-      updatedAt: serverTimestamp()
-    })
+    await deleteDoc(doc(db, collectionName, docId))
     return { success: true }
   } catch (error) {
-    return { success: false, error: "Failed to deactivate user" }
+    console.error(`Error deleting document from ${collectionName}:`, error)
+    return { success: false, error: `Failed to delete ${collectionName}` }
   }
 }
 
-// Attendance Reports
-export const getAttendanceReport = async (filters: {
-  courseId?: string
-  studentId?: string
-  teacherId?: string
-  startDate?: string
-  endDate?: string
-}) => {
+export const getDocument = async (collectionName: string, docId: string) => {
   try {
-    let q = query(collection(db, "attendance"))
-    
-    if (filters.courseId) {
-      q = query(q, where("courseId", "==", filters.courseId))
+    const docSnap = await getDoc(doc(db, collectionName, docId))
+    if (docSnap.exists()) {
+      return { success: true, data: { id: docSnap.id, ...docSnap.data() } }
+    } else {
+      return { success: false, error: "Document not found" }
     }
-    if (filters.studentId) {
-      q = query(q, where("studentId", "==", filters.studentId))
-    }
-    if (filters.teacherId) {
-      q = query(q, where("teacherId", "==", filters.teacherId))
-    }
-    
-    q = query(q, orderBy("date", "desc"))
-    
-    const querySnapshot = await getDocs(q)
-    const attendance = querySnapshot.docs.map(doc => ({
-      id: doc.id,
-      ...doc.data()
-    }))
-    
-    return { success: true, attendance }
   } catch (error) {
-    return { success: false, error: "Failed to fetch attendance report" }
+    console.error(`Error getting document from ${collectionName}:`, error)
+    return { success: false, error: `Failed to get ${collectionName}` }
   }
 }
 
-// School and Department Management
-export const createSchool = async (schoolData: {
-  name: string
-  code: string
-  address: string
-  departments: string[]
-}) => {
+export const getDocuments = async (collectionName: string, conditions?: any[]) => {
   try {
-    const docRef = await addDoc(collection(db, "schools"), {
-      ...schoolData,
-      isActive: true,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp()
+    let q = collection(db, collectionName)
+
+    if (conditions && conditions.length > 0) {
+      q = query(q, ...conditions) as any
+    }
+
+    const querySnapshot = await getDocs(q)
+    const documents = querySnapshot.docs.map((doc) => ({
+      id: doc.id,
+      ...doc.data(),
+    }))
+
+    return { success: true, data: documents }
+  } catch (error) {
+    console.error(`Error getting documents from ${collectionName}:`, error)
+    return { success: false, error: `Failed to get ${collectionName}`, data: [] }
+  }
+}
+
+// Real-time listeners
+export const subscribeToCollection = (collectionName: string, callback: (data: any[]) => void, conditions?: any[]) => {
+  try {
+    let q = collection(db, collectionName)
+
+    if (conditions && conditions.length > 0) {
+      q = query(q, ...conditions) as any
+    }
+
+    const unsubscribe = onSnapshot(q, (querySnapshot) => {
+      const documents = querySnapshot.docs.map((doc) => ({
+        id: doc.id,
+        ...doc.data(),
+      }))
+      callback(documents)
     })
-    return { success: true, id: docRef.id }
+
+    return unsubscribe
   } catch (error) {
-    return { success: false, error: "Failed to create school" }
+    console.error(`Error subscribing to ${collectionName}:`, error)
+    return () => {}
   }
 }
 
-export const getSchools = async () => {
+export const subscribeToDocument = (collectionName: string, docId: string, callback: (data: any) => void) => {
   try {
-    const q = query(
-      collection(db, "schools"),
-      where("isActive", "==", true),
-      orderBy("name")
-    )
-    const querySnapshot = await getDocs(q)
-    const schools = querySnapshot.docs.map(doc => ({
-      id: doc.id,
-      ...doc.data()
-    }))
-    return { success: true, schools }
+    const unsubscribe = onSnapshot(doc(db, collectionName, docId), (doc) => {
+      if (doc.exists()) {
+        callback({ id: doc.id, ...doc.data() })
+      } else {
+        callback(null)
+      }
+    })
+
+    return unsubscribe
   } catch (error) {
-    return { success: false, error: "Failed to fetch schools" }
+    console.error(`Error subscribing to document in ${collectionName}:`, error)
+    return () => {}
   }
+}
+
+// Utility functions
+export const formatTimestamp = (timestamp: Timestamp | any): string => {
+  if (!timestamp) return ""
+  if (timestamp.toDate) {
+    return timestamp.toDate().toLocaleDateString()
+  }
+  return new Date(timestamp).toLocaleDateString()
+}
+
+export const formatDateTime = (timestamp: Timestamp | any): string => {
+  if (!timestamp) return ""
+  if (timestamp.toDate) {
+    return timestamp.toDate().toLocaleString()
+  }
+  return new Date(timestamp).toLocaleString()
 }

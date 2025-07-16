@@ -2,17 +2,17 @@
 
 import type React from "react"
 
-import { useState } from "react"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { useState, useEffect } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
-import { GraduationCap, Users, UserCheck, Monitor, Shield, ArrowLeft, Loader2 } from "lucide-react"
-import { Badge } from "@/components/ui/badge"
-import { createUser } from "@/lib/firebase-auth"
-import { toast } from "@/hooks/use-toast"
+import { Alert, AlertDescription } from "@/components/ui/alert"
+import { Loader2, GraduationCap, ArrowLeft, Eye, EyeOff } from "lucide-react"
+import { signUp } from "@/lib/firebase-auth"
+import { getAllSchools, getDepartmentsBySchool } from "@/lib/firebase-admin"
 
 interface SignupFormProps {
   onSignup: (userData: any) => void
@@ -20,342 +20,244 @@ interface SignupFormProps {
 }
 
 export default function SignupForm({ onSignup, onBackToLogin }: SignupFormProps) {
-  const [selectedRole, setSelectedRole] = useState("")
+  const [currentStep, setCurrentStep] = useState(1)
   const [isLoading, setIsLoading] = useState(false)
+  const [error, setError] = useState("")
+  const [success, setSuccess] = useState("")
+  const [showPassword, setShowPassword] = useState(false)
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false)
+  const [schools, setSchools] = useState([])
+  const [departments, setDepartments] = useState([])
+  const [loadingDepartments, setLoadingDepartments] = useState(false)
+
   const [formData, setFormData] = useState({
     firstName: "",
     lastName: "",
     email: "",
     password: "",
     confirmPassword: "",
-    phone: "",
-    matriculeNumber: "",
-    department: "",
+    role: "",
     school: "",
+    department: "",
     employeeId: "",
+    matriculeNumber: "",
     class: "",
+    phone: "",
     address: "",
     dateOfBirth: "",
   })
 
-  const [errors, setErrors] = useState({})
+  useEffect(() => {
+    loadSchools()
+  }, [])
 
-  const roles = [
-    { value: "admin", label: "Administrator", icon: Shield, description: "Full system access and management" },
-    { value: "teacher", label: "Teacher", icon: Users, description: "Take student attendance and manage classes" },
-    {
-      value: "monitor",
-      label: "Attendance Monitor",
-      icon: Monitor,
-      description: "Monitor and oversee all attendance activities",
-    },
-    {
-      value: "delegate",
-      label: "Class Delegate",
-      icon: UserCheck,
-      description: "Mark teacher attendance and assist with class management",
-    },
-  ]
+  useEffect(() => {
+    if (formData.school) {
+      loadDepartments(formData.school)
+    } else {
+      setDepartments([])
+    }
+  }, [formData.school])
 
-  const schools = [
-    "School of Engineering",
-    "School of Medicine",
-    "School of Business",
-    "School of Arts and Sciences",
-    "School of Law",
-    "School of Education",
-  ]
-
-  const departments = {
-    "School of Engineering": [
-      "Computer Science",
-      "Electrical Engineering",
-      "Mechanical Engineering",
-      "Civil Engineering",
-    ],
-    "School of Medicine": ["General Medicine", "Surgery", "Pediatrics", "Cardiology"],
-    "School of Business": ["Accounting", "Marketing", "Finance", "Management"],
-    "School of Arts and Sciences": ["Mathematics", "Physics", "Chemistry", "Biology", "English", "History"],
-    "School of Law": ["Constitutional Law", "Criminal Law", "Corporate Law"],
-    "School of Education": ["Elementary Education", "Secondary Education", "Special Education"],
-  }
-
-  const handleInputChange = (field: string, value: string) => {
-    setFormData((prev) => ({ ...prev, [field]: value }))
-    // Clear error when user starts typing
-    if (errors[field]) {
-      setErrors((prev) => ({ ...prev, [field]: "" }))
+  const loadSchools = async () => {
+    try {
+      const result = await getAllSchools()
+      if (result.success) {
+        setSchools(result.schools)
+      }
+    } catch (error) {
+      console.error("Error loading schools:", error)
     }
   }
 
-  const validateForm = () => {
-    const newErrors = {}
+  const loadDepartments = async (schoolId: string) => {
+    setLoadingDepartments(true)
+    try {
+      const result = await getDepartmentsBySchool(schoolId)
+      if (result.success) {
+        setDepartments(result.departments)
+      }
+    } catch (error) {
+      console.error("Error loading departments:", error)
+    } finally {
+      setLoadingDepartments(false)
+    }
+  }
 
-    // Basic validation
-    if (!formData.firstName.trim()) newErrors.firstName = "First name is required"
-    if (!formData.lastName.trim()) newErrors.lastName = "Last name is required"
-    if (!formData.email.trim()) newErrors.email = "Email is required"
-    if (!formData.password) newErrors.password = "Password is required"
-    if (formData.password !== formData.confirmPassword) newErrors.confirmPassword = "Passwords do not match"
-    if (!selectedRole) newErrors.role = "Please select a role"
+  const handleInputChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+    const { name, value } = e.target
+    setFormData((prev) => ({
+      ...prev,
+      [name]: value,
+    }))
+  }
 
-    // Email validation
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
-    if (formData.email && !emailRegex.test(formData.email)) {
-      newErrors.email = "Please enter a valid email address"
+  const handleSelectChange = (name: string, value: string) => {
+    setFormData((prev) => ({
+      ...prev,
+      [name]: value,
+    }))
+
+    // Reset department when school changes
+    if (name === "school") {
+      setFormData((prev) => ({
+        ...prev,
+        department: "",
+      }))
+    }
+  }
+
+  const validateStep1 = () => {
+    if (!formData.firstName.trim()) return "First name is required"
+    if (!formData.lastName.trim()) return "Last name is required"
+    if (!formData.email.trim()) return "Email is required"
+    if (!formData.email.includes("@")) return "Please enter a valid email"
+    if (!formData.password) return "Password is required"
+    if (formData.password.length < 6) return "Password must be at least 6 characters"
+    if (formData.password !== formData.confirmPassword) return "Passwords do not match"
+    return null
+  }
+
+  const validateStep2 = () => {
+    if (!formData.role) return "Please select a role"
+    if (!formData.school) return "Please select a school"
+    if (!formData.department) return "Please select a department"
+
+    if ((formData.role === "teacher" || formData.role === "monitor") && !formData.employeeId.trim()) {
+      return "Employee ID is required"
     }
 
-    // Password strength
-    if (formData.password && formData.password.length < 6) {
-      newErrors.password = "Password must be at least 6 characters"
+    if (formData.role === "delegate" && !formData.matriculeNumber.trim()) {
+      return "Matricule number is required"
     }
 
-    // Role-specific validation
-    if (selectedRole === "teacher" || selectedRole === "monitor") {
-      if (!formData.department) newErrors.department = "Department is required"
-      if (!formData.school) newErrors.school = "School is required"
-      if (!formData.employeeId) newErrors.employeeId = "Employee ID is required"
+    if (formData.role === "delegate" && !formData.class.trim()) {
+      return "Class is required"
     }
 
-    if (selectedRole === "delegate") {
-      if (!formData.matriculeNumber) newErrors.matriculeNumber = "Matricule number is required"
-      if (!formData.class) newErrors.class = "Class is required"
-      if (!formData.department) newErrors.department = "Department is required"
-      if (!formData.school) newErrors.school = "School is required"
-    }
+    return null
+  }
 
-    setErrors(newErrors)
-    return Object.keys(newErrors).length === 0
+  const handleNext = () => {
+    setError("")
+    const validation = validateStep1()
+    if (validation) {
+      setError(validation)
+      return
+    }
+    setCurrentStep(2)
+  }
+
+  const handleBack = () => {
+    setError("")
+    setCurrentStep(1)
   }
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!validateForm()) return
+    setError("")
+    setSuccess("")
+
+    const validation = validateStep2()
+    if (validation) {
+      setError(validation)
+      return
+    }
 
     setIsLoading(true)
 
     try {
       const userData = {
+        email: formData.email,
         firstName: formData.firstName,
         lastName: formData.lastName,
-        email: formData.email,
-        role: selectedRole as "admin" | "teacher" | "monitor" | "delegate",
-        department: formData.department,
+        role: formData.role as "admin" | "teacher" | "monitor" | "delegate",
         school: formData.school,
-        employeeId: formData.employeeId,
-        matriculeNumber: formData.matriculeNumber,
-        class: formData.class,
-        phone: formData.phone,
-        address: formData.address,
-        dateOfBirth: formData.dateOfBirth,
+        department: formData.department,
+        employeeId: formData.employeeId || undefined,
+        matriculeNumber: formData.matriculeNumber || undefined,
+        class: formData.class || undefined,
+        phone: formData.phone || undefined,
+        address: formData.address || undefined,
+        dateOfBirth: formData.dateOfBirth || undefined,
+        isApproved: false,
+        isActive: true,
       }
 
-      const result = await createUser(userData, formData.password)
+      const result = await signUp(userData, formData.password)
 
       if (result.success) {
-        toast({
-          title: "Account created successfully!",
-          description:
-            selectedRole === "admin"
-              ? "You can now sign in to your account."
-              : "Your account is pending approval. You'll be notified once approved.",
-        })
-        onSignup(result.user)
+        setSuccess("Account created successfully! Please wait for admin approval.")
+        setTimeout(() => {
+          onSignup(userData)
+        }, 2000)
       } else {
-        toast({
-          title: "Error creating account",
-          description: result.error,
-          variant: "destructive",
-        })
+        setError(result.error || "Registration failed")
       }
     } catch (error) {
-      toast({
-        title: "Error creating account",
-        description: "An unexpected error occurred. Please try again.",
-        variant: "destructive",
-      })
+      console.error("Registration error:", error)
+      setError("An unexpected error occurred. Please try again.")
     } finally {
       setIsLoading(false)
     }
   }
 
-  const renderRoleSpecificFields = () => {
-    switch (selectedRole) {
+  const getRoleSpecificFields = () => {
+    switch (formData.role) {
       case "admin":
-        return (
-          <div className="space-y-4">
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label htmlFor="employeeId">Employee ID</Label>
-                <Input
-                  id="employeeId"
-                  value={formData.employeeId}
-                  onChange={(e) => handleInputChange("employeeId", e.target.value)}
-                  placeholder="Enter employee ID"
-                  className="border-blue-200 focus:border-blue-500"
-                />
-                {errors.employeeId && <p className="text-sm text-red-500">{errors.employeeId}</p>}
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="phone">Phone Number</Label>
-                <Input
-                  id="phone"
-                  value={formData.phone}
-                  onChange={(e) => handleInputChange("phone", e.target.value)}
-                  placeholder="Enter phone number"
-                  className="border-blue-200 focus:border-blue-500"
-                />
-              </div>
-            </div>
-          </div>
-        )
+        return null
 
       case "teacher":
       case "monitor":
         return (
-          <div className="space-y-4">
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label htmlFor="school">School</Label>
-                <Select value={formData.school} onValueChange={(value) => handleInputChange("school", value)}>
-                  <SelectTrigger className="border-blue-200 focus:border-blue-500">
-                    <SelectValue placeholder="Select school" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {schools.map((school) => (
-                      <SelectItem key={school} value={school}>
-                        {school}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                {errors.school && <p className="text-sm text-red-500">{errors.school}</p>}
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="department">Department</Label>
-                <Select
-                  value={formData.department}
-                  onValueChange={(value) => handleInputChange("department", value)}
-                  disabled={!formData.school}
-                >
-                  <SelectTrigger className="border-blue-200 focus:border-blue-500">
-                    <SelectValue placeholder="Select department" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {formData.school &&
-                      departments[formData.school]?.map((dept) => (
-                        <SelectItem key={dept} value={dept}>
-                          {dept}
-                        </SelectItem>
-                      ))}
-                  </SelectContent>
-                </Select>
-                {errors.department && <p className="text-sm text-red-500">{errors.department}</p>}
-              </div>
-            </div>
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label htmlFor="employeeId">Employee ID</Label>
-                <Input
-                  id="employeeId"
-                  value={formData.employeeId}
-                  onChange={(e) => handleInputChange("employeeId", e.target.value)}
-                  placeholder="Enter employee ID"
-                  className="border-blue-200 focus:border-blue-500"
-                />
-                {errors.employeeId && <p className="text-sm text-red-500">{errors.employeeId}</p>}
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="phone">Phone Number</Label>
-                <Input
-                  id="phone"
-                  value={formData.phone}
-                  onChange={(e) => handleInputChange("phone", e.target.value)}
-                  placeholder="Enter phone number"
-                  className="border-blue-200 focus:border-blue-500"
-                />
-              </div>
-            </div>
+          <div className="space-y-2">
+            <Label htmlFor="employeeId" className="text-sm font-medium text-gray-700">
+              Employee ID *
+            </Label>
+            <Input
+              id="employeeId"
+              name="employeeId"
+              value={formData.employeeId}
+              onChange={handleInputChange}
+              required
+              className="border-gray-300 focus:border-blue-500 focus:ring-blue-500"
+              placeholder="Enter your employee ID"
+            />
           </div>
         )
 
       case "delegate":
         return (
-          <div className="space-y-4">
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label htmlFor="matriculeNumber">Matricule Number</Label>
-                <Input
-                  id="matriculeNumber"
-                  value={formData.matriculeNumber}
-                  onChange={(e) => handleInputChange("matriculeNumber", e.target.value)}
-                  placeholder="Enter matricule number"
-                  className="border-blue-200 focus:border-blue-500"
-                />
-                {errors.matriculeNumber && <p className="text-sm text-red-500">{errors.matriculeNumber}</p>}
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="class">Class</Label>
-                <Input
-                  id="class"
-                  value={formData.class}
-                  onChange={(e) => handleInputChange("class", e.target.value)}
-                  placeholder="e.g., CS-2024-A"
-                  className="border-blue-200 focus:border-blue-500"
-                />
-                {errors.class && <p className="text-sm text-red-500">{errors.class}</p>}
-              </div>
-            </div>
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label htmlFor="school">School</Label>
-                <Select value={formData.school} onValueChange={(value) => handleInputChange("school", value)}>
-                  <SelectTrigger className="border-blue-200 focus:border-blue-500">
-                    <SelectValue placeholder="Select school" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {schools.map((school) => (
-                      <SelectItem key={school} value={school}>
-                        {school}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                {errors.school && <p className="text-sm text-red-500">{errors.school}</p>}
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="department">Department</Label>
-                <Select
-                  value={formData.department}
-                  onValueChange={(value) => handleInputChange("department", value)}
-                  disabled={!formData.school}
-                >
-                  <SelectTrigger className="border-blue-200 focus:border-blue-500">
-                    <SelectValue placeholder="Select department" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {formData.school &&
-                      departments[formData.school]?.map((dept) => (
-                        <SelectItem key={dept} value={dept}>
-                          {dept}
-                        </SelectItem>
-                      ))}
-                  </SelectContent>
-                </Select>
-                {errors.department && <p className="text-sm text-red-500">{errors.department}</p>}
-              </div>
-            </div>
+          <>
             <div className="space-y-2">
-              <Label htmlFor="phone">Phone Number</Label>
+              <Label htmlFor="matriculeNumber" className="text-sm font-medium text-gray-700">
+                Matricule Number *
+              </Label>
               <Input
-                id="phone"
-                value={formData.phone}
-                onChange={(e) => handleInputChange("phone", e.target.value)}
-                placeholder="Enter phone number"
-                className="border-blue-200 focus:border-blue-500"
+                id="matriculeNumber"
+                name="matriculeNumber"
+                value={formData.matriculeNumber}
+                onChange={handleInputChange}
+                required
+                className="border-gray-300 focus:border-blue-500 focus:ring-blue-500"
+                placeholder="Enter your matricule number"
               />
             </div>
-          </div>
+            <div className="space-y-2">
+              <Label htmlFor="class" className="text-sm font-medium text-gray-700">
+                Class *
+              </Label>
+              <Input
+                id="class"
+                name="class"
+                value={formData.class}
+                onChange={handleInputChange}
+                required
+                className="border-gray-300 focus:border-blue-500 focus:ring-blue-500"
+                placeholder="Enter your class (e.g., CS-2024-A)"
+              />
+            </div>
+          </>
         )
 
       default:
@@ -364,169 +266,301 @@ export default function SignupForm({ onSignup, onBackToLogin }: SignupFormProps)
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-blue-50 via-white to-blue-100 flex items-center justify-center p-4">
-      <Card className="w-full max-w-2xl shadow-xl border-0">
-        <CardHeader className="text-center bg-gradient-to-r from-blue-600 to-blue-700 text-white rounded-t-lg">
-          <div className="flex items-center justify-between mb-4">
-            <Button variant="ghost" size="sm" onClick={onBackToLogin} className="text-white hover:bg-blue-500 p-2">
-              <ArrowLeft className="h-4 w-4" />
-            </Button>
-            <div className="flex justify-center">
-              <GraduationCap className="h-12 w-12 text-white" />
+    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-blue-50 via-white to-blue-100 p-4">
+      <div className="w-full max-w-md">
+        {/* Header */}
+        <div className="text-center mb-8">
+          <div className="flex items-center justify-center mb-4">
+            <div className="bg-blue-600 p-3 rounded-full">
+              <GraduationCap className="h-8 w-8 text-white" />
             </div>
-            <div className="w-10" /> {/* Spacer for centering */}
           </div>
-          <CardTitle className="text-2xl text-white">Create Account</CardTitle>
-          <CardDescription className="text-blue-100">Join AttendanceHub - Register for your role</CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-6 p-6 max-h-[70vh] overflow-y-auto">
-          <form onSubmit={handleSubmit} className="space-y-6">
-            {/* Role Selection */}
-            <div className="space-y-2">
-              <Label>Select Your Role</Label>
-              <Select value={selectedRole} onValueChange={setSelectedRole}>
-                <SelectTrigger className="border-blue-200 focus:border-blue-500">
-                  <SelectValue placeholder="Choose your role in the system" />
-                </SelectTrigger>
-                <SelectContent>
-                  {roles.map((role) => (
-                    <SelectItem key={role.value} value={role.value}>
-                      <div className="flex items-center space-x-2">
-                        <role.icon className="h-4 w-4 text-blue-600" />
-                        <span>{role.label}</span>
-                      </div>
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              {errors.role && <p className="text-sm text-red-500">{errors.role}</p>}
-            </div>
+          <h1 className="text-3xl font-bold text-gray-900">AttendanceHub</h1>
+          <p className="text-gray-600 mt-2">Create your account</p>
+        </div>
 
-            {selectedRole && (
-              <div className="p-3 bg-blue-50 rounded-lg border border-blue-200">
-                <div className="flex items-center space-x-2 mb-2">
-                  <Badge variant="secondary" className="bg-blue-100 text-blue-800">
-                    {roles.find((r) => r.value === selectedRole)?.label}
-                  </Badge>
-                </div>
-                <p className="text-sm text-blue-800">{roles.find((r) => r.value === selectedRole)?.description}</p>
+        <Card className="shadow-xl border-0 bg-white/80 backdrop-blur-sm">
+          <CardHeader className="space-y-1 pb-6">
+            <div className="flex items-center justify-between">
+              <div>
+                <CardTitle className="text-2xl font-semibold text-gray-900">
+                  {currentStep === 1 ? "Personal Information" : "Role & Institution"}
+                </CardTitle>
+                <CardDescription className="text-gray-600">
+                  {currentStep === 1 ? "Enter your basic details" : "Select your role and institution"}
+                </CardDescription>
               </div>
+              <div className="text-sm text-gray-500">Step {currentStep} of 2</div>
+            </div>
+          </CardHeader>
+          <CardContent>
+            {success && (
+              <Alert className="border-green-200 bg-green-50 mb-4">
+                <AlertDescription className="text-green-800">{success}</AlertDescription>
+              </Alert>
             )}
 
-            {/* Basic Information */}
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label htmlFor="firstName">First Name</Label>
-                <Input
-                  id="firstName"
-                  value={formData.firstName}
-                  onChange={(e) => handleInputChange("firstName", e.target.value)}
-                  placeholder="Enter first name"
-                  className="border-blue-200 focus:border-blue-500"
-                />
-                {errors.firstName && <p className="text-sm text-red-500">{errors.firstName}</p>}
+            {error && (
+              <Alert className="border-red-200 bg-red-50 mb-4">
+                <AlertDescription className="text-red-800">{error}</AlertDescription>
+              </Alert>
+            )}
+
+            {currentStep === 1 ? (
+              <div className="space-y-4">
+                <div className="grid grid-cols-2 gap-4">
+                  <div className="space-y-2">
+                    <Label htmlFor="firstName" className="text-sm font-medium text-gray-700">
+                      First Name *
+                    </Label>
+                    <Input
+                      id="firstName"
+                      name="firstName"
+                      value={formData.firstName}
+                      onChange={handleInputChange}
+                      required
+                      className="border-gray-300 focus:border-blue-500 focus:ring-blue-500"
+                      placeholder="John"
+                    />
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="lastName" className="text-sm font-medium text-gray-700">
+                      Last Name *
+                    </Label>
+                    <Input
+                      id="lastName"
+                      name="lastName"
+                      value={formData.lastName}
+                      onChange={handleInputChange}
+                      required
+                      className="border-gray-300 focus:border-blue-500 focus:ring-blue-500"
+                      placeholder="Doe"
+                    />
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="email" className="text-sm font-medium text-gray-700">
+                    Email Address *
+                  </Label>
+                  <Input
+                    id="email"
+                    name="email"
+                    type="email"
+                    value={formData.email}
+                    onChange={handleInputChange}
+                    required
+                    className="border-gray-300 focus:border-blue-500 focus:ring-blue-500"
+                    placeholder="john.doe@university.edu"
+                  />
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="password" className="text-sm font-medium text-gray-700">
+                    Password *
+                  </Label>
+                  <div className="relative">
+                    <Input
+                      id="password"
+                      name="password"
+                      type={showPassword ? "text" : "password"}
+                      value={formData.password}
+                      onChange={handleInputChange}
+                      required
+                      className="border-gray-300 focus:border-blue-500 focus:ring-blue-500 pr-10"
+                      placeholder="Enter your password"
+                    />
+                    <button
+                      type="button"
+                      className="absolute inset-y-0 right-0 pr-3 flex items-center"
+                      onClick={() => setShowPassword(!showPassword)}
+                    >
+                      {showPassword ? (
+                        <EyeOff className="h-4 w-4 text-gray-400" />
+                      ) : (
+                        <Eye className="h-4 w-4 text-gray-400" />
+                      )}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="space-y-2">
+                  <Label htmlFor="confirmPassword" className="text-sm font-medium text-gray-700">
+                    Confirm Password *
+                  </Label>
+                  <div className="relative">
+                    <Input
+                      id="confirmPassword"
+                      name="confirmPassword"
+                      type={showConfirmPassword ? "text" : "password"}
+                      value={formData.confirmPassword}
+                      onChange={handleInputChange}
+                      required
+                      className="border-gray-300 focus:border-blue-500 focus:ring-blue-500 pr-10"
+                      placeholder="Confirm your password"
+                    />
+                    <button
+                      type="button"
+                      className="absolute inset-y-0 right-0 pr-3 flex items-center"
+                      onClick={() => setShowConfirmPassword(!showConfirmPassword)}
+                    >
+                      {showConfirmPassword ? (
+                        <EyeOff className="h-4 w-4 text-gray-400" />
+                      ) : (
+                        <Eye className="h-4 w-4 text-gray-400" />
+                      )}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="flex justify-between pt-4">
+                  <Button type="button" variant="outline" onClick={onBackToLogin}>
+                    <ArrowLeft className="mr-2 h-4 w-4" />
+                    Back to Login
+                  </Button>
+                  <Button type="button" onClick={handleNext} className="bg-blue-600 hover:bg-blue-700">
+                    Next
+                  </Button>
+                </div>
               </div>
-              <div className="space-y-2">
-                <Label htmlFor="lastName">Last Name</Label>
-                <Input
-                  id="lastName"
-                  value={formData.lastName}
-                  onChange={(e) => handleInputChange("lastName", e.target.value)}
-                  placeholder="Enter last name"
-                  className="border-blue-200 focus:border-blue-500"
-                />
-                {errors.lastName && <p className="text-sm text-red-500">{errors.lastName}</p>}
-              </div>
-            </div>
+            ) : (
+              <form onSubmit={handleSubmit} className="space-y-4">
+                <div className="space-y-2">
+                  <Label htmlFor="role" className="text-sm font-medium text-gray-700">
+                    Role *
+                  </Label>
+                  <Select value={formData.role} onValueChange={(value) => handleSelectChange("role", value)}>
+                    <SelectTrigger className="border-gray-300 focus:border-blue-500 focus:ring-blue-500">
+                      <SelectValue placeholder="Select your role" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="admin">Administrator</SelectItem>
+                      <SelectItem value="teacher">Teacher</SelectItem>
+                      <SelectItem value="monitor">Attendance Monitor</SelectItem>
+                      <SelectItem value="delegate">Class Delegate</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
 
-            <div className="space-y-2">
-              <Label htmlFor="email">Email Address</Label>
-              <Input
-                id="email"
-                type="email"
-                value={formData.email}
-                onChange={(e) => handleInputChange("email", e.target.value)}
-                placeholder="Enter your email address"
-                className="border-blue-200 focus:border-blue-500"
-              />
-              {errors.email && <p className="text-sm text-red-500">{errors.email}</p>}
-            </div>
+                <div className="space-y-2">
+                  <Label htmlFor="school" className="text-sm font-medium text-gray-700">
+                    School *
+                  </Label>
+                  <Select value={formData.school} onValueChange={(value) => handleSelectChange("school", value)}>
+                    <SelectTrigger className="border-gray-300 focus:border-blue-500 focus:ring-blue-500">
+                      <SelectValue placeholder="Select your school" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {schools.map((school: any) => (
+                        <SelectItem key={school.id} value={school.id}>
+                          {school.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
 
-            <div className="grid grid-cols-2 gap-4">
-              <div className="space-y-2">
-                <Label htmlFor="password">Password</Label>
-                <Input
-                  id="password"
-                  type="password"
-                  value={formData.password}
-                  onChange={(e) => handleInputChange("password", e.target.value)}
-                  placeholder="Create a password"
-                  className="border-blue-200 focus:border-blue-500"
-                />
-                {errors.password && <p className="text-sm text-red-500">{errors.password}</p>}
-              </div>
-              <div className="space-y-2">
-                <Label htmlFor="confirmPassword">Confirm Password</Label>
-                <Input
-                  id="confirmPassword"
-                  type="password"
-                  value={formData.confirmPassword}
-                  onChange={(e) => handleInputChange("confirmPassword", e.target.value)}
-                  placeholder="Confirm your password"
-                  className="border-blue-200 focus:border-blue-500"
-                />
-                {errors.confirmPassword && <p className="text-sm text-red-500">{errors.confirmPassword}</p>}
-              </div>
-            </div>
+                <div className="space-y-2">
+                  <Label htmlFor="department" className="text-sm font-medium text-gray-700">
+                    Department *
+                  </Label>
+                  <Select
+                    value={formData.department}
+                    onValueChange={(value) => handleSelectChange("department", value)}
+                    disabled={!formData.school || loadingDepartments}
+                  >
+                    <SelectTrigger className="border-gray-300 focus:border-blue-500 focus:ring-blue-500">
+                      <SelectValue
+                        placeholder={
+                          loadingDepartments
+                            ? "Loading departments..."
+                            : !formData.school
+                              ? "Select school first"
+                              : "Select your department"
+                        }
+                      />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {departments.map((department: any) => (
+                        <SelectItem key={department.id} value={department.id}>
+                          {department.name}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </div>
 
-            <div className="space-y-2">
-              <Label htmlFor="dateOfBirth">Date of Birth</Label>
-              <Input
-                id="dateOfBirth"
-                type="date"
-                value={formData.dateOfBirth}
-                onChange={(e) => handleInputChange("dateOfBirth", e.target.value)}
-                className="border-blue-200 focus:border-blue-500"
-              />
-            </div>
+                {getRoleSpecificFields()}
 
-            {/* Role-specific fields */}
-            {selectedRole && renderRoleSpecificFields()}
+                <div className="space-y-2">
+                  <Label htmlFor="phone" className="text-sm font-medium text-gray-700">
+                    Phone Number
+                  </Label>
+                  <Input
+                    id="phone"
+                    name="phone"
+                    type="tel"
+                    value={formData.phone}
+                    onChange={handleInputChange}
+                    className="border-gray-300 focus:border-blue-500 focus:ring-blue-500"
+                    placeholder="Enter your phone number"
+                  />
+                </div>
 
-            <div className="space-y-2">
-              <Label htmlFor="address">Address (Optional)</Label>
-              <Textarea
-                id="address"
-                value={formData.address}
-                onChange={(e) => handleInputChange("address", e.target.value)}
-                placeholder="Enter your address"
-                className="border-blue-200 focus:border-blue-500"
-                rows={3}
-              />
-            </div>
+                <div className="space-y-2">
+                  <Label htmlFor="dateOfBirth" className="text-sm font-medium text-gray-700">
+                    Date of Birth
+                  </Label>
+                  <Input
+                    id="dateOfBirth"
+                    name="dateOfBirth"
+                    type="date"
+                    value={formData.dateOfBirth}
+                    onChange={handleInputChange}
+                    className="border-gray-300 focus:border-blue-500 focus:ring-blue-500"
+                  />
+                </div>
 
-            <Button type="submit" className="w-full bg-blue-600 hover:bg-blue-700" disabled={isLoading}>
-              {isLoading ? (
-                <>
-                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                  Creating Account...
-                </>
-              ) : (
-                "Create Account"
-              )}
-            </Button>
-          </form>
+                <div className="space-y-2">
+                  <Label htmlFor="address" className="text-sm font-medium text-gray-700">
+                    Address
+                  </Label>
+                  <Textarea
+                    id="address"
+                    name="address"
+                    value={formData.address}
+                    onChange={handleInputChange}
+                    className="border-gray-300 focus:border-blue-500 focus:ring-blue-500"
+                    placeholder="Enter your address"
+                    rows={2}
+                  />
+                </div>
 
-          <div className="text-center">
-            <p className="text-sm text-gray-600">
-              Already have an account?{" "}
-              <button type="button" onClick={onBackToLogin} className="text-blue-600 hover:text-blue-700 font-medium">
-                Sign in here
-              </button>
-            </p>
-          </div>
-        </CardContent>
-      </Card>
+                <div className="flex justify-between pt-4">
+                  <Button type="button" variant="outline" onClick={handleBack}>
+                    <ArrowLeft className="mr-2 h-4 w-4" />
+                    Back
+                  </Button>
+                  <Button
+                    type="submit"
+                    className="bg-blue-600 hover:bg-blue-700"
+                    disabled={isLoading || loadingDepartments}
+                  >
+                    {isLoading ? (
+                      <>
+                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                        Creating Account...
+                      </>
+                    ) : (
+                      "Create Account"
+                    )}
+                  </Button>
+                </div>
+              </form>
+            )}
+          </CardContent>
+        </Card>
+      </div>
     </div>
   )
 }

@@ -3,258 +3,173 @@
 import type React from "react"
 
 import { useState } from "react"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { GraduationCap, Loader2, Eye, EyeOff } from "lucide-react"
-import { signInUser, resetPassword } from "@/lib/firebase-auth"
-import { toast } from "@/hooks/use-toast"
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Alert, AlertDescription } from "@/components/ui/alert"
+import { Loader2, GraduationCap, Eye, EyeOff } from "lucide-react"
+import { signIn } from "@/lib/firebase-auth"
 
 interface LoginFormProps {
-  onLogin: (user: any) => void
+  onLogin: (userData: any) => void
   onShowSignup: () => void
 }
 
 export default function LoginForm({ onLogin, onShowSignup }: LoginFormProps) {
-  const [email, setEmail] = useState("")
-  const [password, setPassword] = useState("")
-  const [selectedRole, setSelectedRole] = useState("")
-  const [showPassword, setShowPassword] = useState(false)
+  const [formData, setFormData] = useState({
+    email: "",
+    password: "",
+  })
   const [isLoading, setIsLoading] = useState(false)
-  const [isResettingPassword, setIsResettingPassword] = useState(false)
-  const [errors, setErrors] = useState({})
-
-  const roles = [
-    { value: "admin", label: "Administrator" },
-    { value: "teacher", label: "Teacher" },
-    { value: "monitor", label: "Attendance Monitor" },
-    { value: "delegate", label: "Class Delegate" },
-  ]
-
-  const validateForm = () => {
-    const newErrors = {}
-
-    if (!email.trim()) {
-      newErrors.email = "Email is required"
-    } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-      newErrors.email = "Please enter a valid email address"
-    }
-
-    if (!password) {
-      newErrors.password = "Password is required"
-    }
-
-    if (!selectedRole) {
-      newErrors.role = "Please select your role"
-    }
-
-    setErrors(newErrors)
-    return Object.keys(newErrors).length === 0
-  }
+  const [error, setError] = useState("")
+  const [showPassword, setShowPassword] = useState(false)
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
-    if (!validateForm()) return
-
     setIsLoading(true)
+    setError("")
 
     try {
-      const result = await signInUser(email, password)
+      const result = await signIn(formData.email, formData.password)
 
       if (result.success) {
-        // Verify the role matches what user selected
-        if (result.user.role !== selectedRole) {
-          toast({
-            title: "Role mismatch",
-            description: `Your account role (${result.user.role}) doesn't match the selected role (${selectedRole}).`,
-            variant: "destructive",
-          })
-          return
-        }
-
-        toast({
-          title: "Welcome back!",
-          description: "You have successfully signed in.",
-        })
         onLogin(result.user)
       } else {
-        toast({
-          title: "Sign in failed",
-          description: result.error,
-          variant: "destructive",
-        })
+        setError(result.error || "Login failed")
       }
     } catch (error) {
-      toast({
-        title: "Sign in failed",
-        description: "An unexpected error occurred. Please try again.",
-        variant: "destructive",
-      })
+      console.error("Login error:", error)
+      setError("An unexpected error occurred. Please try again.")
     } finally {
       setIsLoading(false)
     }
   }
 
-  const handlePasswordReset = async () => {
-    if (!email.trim()) {
-      toast({
-        title: "Email required",
-        description: "Please enter your email address to reset your password.",
-        variant: "destructive",
-      })
-      return
-    }
-
-    setIsResettingPassword(true)
-
-    try {
-      const result = await resetPassword(email)
-
-      if (result.success) {
-        toast({
-          title: "Password reset email sent",
-          description: "Check your email for instructions to reset your password.",
-        })
-      } else {
-        toast({
-          title: "Password reset failed",
-          description: result.error,
-          variant: "destructive",
-        })
-      }
-    } catch (error) {
-      toast({
-        title: "Password reset failed",
-        description: "An unexpected error occurred. Please try again.",
-        variant: "destructive",
-      })
-    } finally {
-      setIsResettingPassword(false)
-    }
-  }
-
-  const handleInputChange = (field: string, value: string) => {
-    if (field === "email") setEmail(value)
-    if (field === "password") setPassword(value)
-
-    // Clear error when user starts typing
-    if (errors[field]) {
-      setErrors((prev) => ({ ...prev, [field]: "" }))
-    }
+  const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const { name, value } = e.target
+    setFormData((prev) => ({
+      ...prev,
+      [name]: value,
+    }))
   }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-blue-50 via-white to-blue-100 flex items-center justify-center p-4">
-      <Card className="w-full max-w-md shadow-xl border-0">
-        <CardHeader className="text-center bg-gradient-to-r from-blue-600 to-blue-700 text-white rounded-t-lg">
-          <div className="flex justify-center mb-4">
-            <GraduationCap className="h-12 w-12 text-white" />
+    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-blue-50 via-white to-blue-100 p-4">
+      <div className="w-full max-w-md">
+        {/* Header */}
+        <div className="text-center mb-8">
+          <div className="flex items-center justify-center mb-4">
+            <div className="bg-blue-600 p-3 rounded-full">
+              <GraduationCap className="h-8 w-8 text-white" />
+            </div>
           </div>
-          <CardTitle className="text-2xl text-white">Welcome Back</CardTitle>
-          <CardDescription className="text-blue-100">Sign in to AttendanceHub</CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-6 p-6">
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <div className="space-y-2">
-              <Label htmlFor="role">Select Your Role</Label>
-              <Select value={selectedRole} onValueChange={setSelectedRole}>
-                <SelectTrigger className="border-blue-200 focus:border-blue-500">
-                  <SelectValue placeholder="Choose your role" />
-                </SelectTrigger>
-                <SelectContent>
-                  {roles.map((role) => (
-                    <SelectItem key={role.value} value={role.value}>
-                      {role.label}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              {errors.role && <p className="text-sm text-red-500">{errors.role}</p>}
-            </div>
+          <h1 className="text-3xl font-bold text-gray-900">AttendanceHub</h1>
+          <p className="text-gray-600 mt-2">Sign in to your account</p>
+        </div>
 
-            <div className="space-y-2">
-              <Label htmlFor="email">Email</Label>
-              <Input
-                id="email"
-                type="email"
-                value={email}
-                onChange={(e) => handleInputChange("email", e.target.value)}
-                placeholder="Enter your email"
-                className="border-blue-200 focus:border-blue-500"
-              />
-              {errors.email && <p className="text-sm text-red-500">{errors.email}</p>}
-            </div>
+        <Card className="shadow-xl border-0 bg-white/80 backdrop-blur-sm">
+          <CardHeader className="space-y-1 pb-6">
+            <CardTitle className="text-2xl font-semibold text-center text-gray-900">Welcome Back</CardTitle>
+            <CardDescription className="text-center text-gray-600">
+              Enter your credentials to access the system
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <form onSubmit={handleSubmit} className="space-y-4">
+              {error && (
+                <Alert className="border-red-200 bg-red-50">
+                  <AlertDescription className="text-red-800">{error}</AlertDescription>
+                </Alert>
+              )}
 
-            <div className="space-y-2">
-              <Label htmlFor="password">Password</Label>
-              <div className="relative">
+              <div className="space-y-2">
+                <Label htmlFor="email" className="text-sm font-medium text-gray-700">
+                  Email Address
+                </Label>
                 <Input
-                  id="password"
-                  type={showPassword ? "text" : "password"}
-                  value={password}
-                  onChange={(e) => handleInputChange("password", e.target.value)}
-                  placeholder="Enter your password"
-                  className="border-blue-200 focus:border-blue-500 pr-10"
+                  id="email"
+                  name="email"
+                  type="email"
+                  value={formData.email}
+                  onChange={handleInputChange}
+                  required
+                  className="h-11 border-gray-300 focus:border-blue-500 focus:ring-blue-500"
+                  placeholder="Enter your email"
                 />
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="absolute right-0 top-0 h-full px-3 py-2 hover:bg-transparent"
-                  onClick={() => setShowPassword(!showPassword)}
-                >
-                  {showPassword ? (
-                    <EyeOff className="h-4 w-4 text-gray-400" />
-                  ) : (
-                    <Eye className="h-4 w-4 text-gray-400" />
-                  )}
-                </Button>
               </div>
-              {errors.password && <p className="text-sm text-red-500">{errors.password}</p>}
+
+              <div className="space-y-2">
+                <Label htmlFor="password" className="text-sm font-medium text-gray-700">
+                  Password
+                </Label>
+                <div className="relative">
+                  <Input
+                    id="password"
+                    name="password"
+                    type={showPassword ? "text" : "password"}
+                    value={formData.password}
+                    onChange={handleInputChange}
+                    required
+                    className="h-11 border-gray-300 focus:border-blue-500 focus:ring-blue-500 pr-10"
+                    placeholder="Enter your password"
+                  />
+                  <button
+                    type="button"
+                    className="absolute inset-y-0 right-0 pr-3 flex items-center"
+                    onClick={() => setShowPassword(!showPassword)}
+                  >
+                    {showPassword ? (
+                      <EyeOff className="h-4 w-4 text-gray-400" />
+                    ) : (
+                      <Eye className="h-4 w-4 text-gray-400" />
+                    )}
+                  </button>
+                </div>
+              </div>
+
+              <Button
+                type="submit"
+                className="w-full h-11 bg-blue-600 hover:bg-blue-700 text-white font-medium"
+                disabled={isLoading}
+              >
+                {isLoading ? (
+                  <>
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                    Signing in...
+                  </>
+                ) : (
+                  "Sign In"
+                )}
+              </Button>
+            </form>
+
+            <div className="mt-6 text-center">
+              <p className="text-sm text-gray-600">
+                Don't have an account?{" "}
+                <button
+                  type="button"
+                  onClick={onShowSignup}
+                  className="font-medium text-blue-600 hover:text-blue-500 transition-colors"
+                >
+                  Sign up here
+                </button>
+              </p>
             </div>
 
-            <Button type="submit" className="w-full bg-blue-600 hover:bg-blue-700" disabled={isLoading}>
-              {isLoading ? (
-                <>
-                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                  Signing in...
-                </>
-              ) : (
-                "Sign In"
-              )}
-            </Button>
-          </form>
-
-          <div className="text-center space-y-2">
-            <Button
-              variant="link"
-              onClick={handlePasswordReset}
-              disabled={isResettingPassword}
-              className="text-blue-600 hover:text-blue-700 p-0 h-auto"
-            >
-              {isResettingPassword ? (
-                <>
-                  <Loader2 className="mr-2 h-3 w-3 animate-spin" />
-                  Sending reset email...
-                </>
-              ) : (
-                "Forgot your password?"
-              )}
-            </Button>
-          </div>
-
-          <div className="text-center">
-            <p className="text-sm text-gray-600">
-              {"Don't have an account? "}
-              <button type="button" onClick={onShowSignup} className="text-blue-600 hover:text-blue-700 font-medium">
-                Sign up here
-              </button>
-            </p>
-          </div>
-        </CardContent>
-      </Card>
+            {/* Demo Accounts */}
+            <div className="mt-6 p-4 bg-gray-50 rounded-lg">
+              <p className="text-xs text-gray-600 text-center mb-2">Demo Accounts (for testing):</p>
+              <div className="text-xs text-gray-500 space-y-1">
+                <div>Admin: admin@university.edu / password123</div>
+                <div>Teacher: teacher@university.edu / password123</div>
+                <div>Monitor: monitor@university.edu / password123</div>
+                <div>Delegate: delegate@university.edu / password123</div>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
     </div>
   )
 }
