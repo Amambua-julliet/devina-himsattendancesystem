@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useState, useEffect } from "react"
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -17,49 +17,199 @@ import {
   DialogTrigger,
 } from "@/components/ui/dialog"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Building, Users, GraduationCap, Plus, Edit, Trash2, Calendar, BarChart3Icon as Diagram3 } from "lucide-react"
+import { Building, Users, GraduationCap, Plus, Edit, Trash2, Calendar, BarChart3Icon as Diagram3, CheckCircle, XCircle, Loader2 } from 'lucide-react'
 import AttendanceCharts from "@/components/attendance-charts"
 import UseCaseDiagram from "@/components/use-case-diagram"
+import { 
+  getUsersByRole, 
+  approveUser, 
+  deactivateUser, 
+  getSchools, 
+  createSchool,
+  createCourse,
+  getCoursesByTeacher
+} from "@/lib/firebase-firestore"
+import { toast } from "@/hooks/use-toast"
 
 interface AdminDashboardProps {
   user: any
 }
 
 export default function AdminDashboard({ user }: AdminDashboardProps) {
-  const [schools, setSchools] = useState([
-    { id: 1, name: "School of Engineering", departments: 5, students: 1250, teachers: 45 },
-    { id: 2, name: "School of Medicine", departments: 8, students: 890, teachers: 67 },
-    { id: 3, name: "School of Business", departments: 4, students: 980, teachers: 32 },
-  ])
-
-  const [departments, setDepartments] = useState([
-    { id: 1, name: "Computer Science", school: "School of Engineering", teachers: 12, students: 340 },
-    { id: 2, name: "Electrical Engineering", school: "School of Engineering", teachers: 15, students: 280 },
-    { id: 3, name: "Mechanical Engineering", school: "School of Engineering", teachers: 18, students: 320 },
-  ])
-
-  const [teachers, setTeachers] = useState([
-    { id: 1, name: "Prof. Michael Chen", email: "mchen@university.edu", department: "Computer Science", courses: 3 },
-    { id: 2, name: "Dr. Sarah Wilson", email: "swilson@university.edu", department: "Computer Science", courses: 2 },
-    {
-      id: 3,
-      name: "Prof. David Brown",
-      email: "dbrown@university.edu",
-      department: "Electrical Engineering",
-      courses: 4,
-    },
-  ])
-
-  const [students, setStudents] = useState([
-    { id: 1, name: "John Smith", matricule: "ENG2024001", department: "Computer Science", semester: "Fall 2024" },
-    { id: 2, name: "Alice Johnson", matricule: "ENG2024002", department: "Computer Science", semester: "Fall 2024" },
-    { id: 3, name: "Bob Wilson", matricule: "ENG2024003", department: "Electrical Engineering", semester: "Fall 2024" },
-  ])
-
+  const [schools, setSchools] = useState([])
+  const [departments, setDepartments] = useState([])
+  const [teachers, setTeachers] = useState([])
+  const [students, setStudents] = useState([])
+  const [monitors, setMonitors] = useState([])
+  const [delegates, setDelegates] = useState([])
+  const [pendingUsers, setPendingUsers] = useState([])
   const [semesters, setSemesters] = useState([
     { id: 1, name: "Fall 2024", startDate: "2024-09-01", endDate: "2024-12-15", status: "Active" },
     { id: 2, name: "Spring 2024", startDate: "2024-01-15", endDate: "2024-05-30", status: "Completed" },
   ])
+  
+  const [loading, setLoading] = useState(true)
+  const [actionLoading, setActionLoading] = useState({})
+
+  // Form states
+  const [newSchool, setNewSchool] = useState({ name: "", code: "", address: "", departments: [] })
+  const [newCourse, setNewCourse] = useState({ 
+    name: "", 
+    code: "", 
+    department: "", 
+    school: "", 
+    teacherId: "",
+    schedule: []
+  })
+
+  useEffect(() => {
+    loadData()
+  }, [])
+
+  const loadData = async () => {
+    setLoading(true)
+    try {
+      // Load all user types
+      const [teachersResult, studentsResult, monitorsResult, delegatesResult, schoolsResult] = await Promise.all([
+        getUsersByRole("teacher"),
+        getUsersByRole("student"),
+        getUsersByRole("monitor"),
+        getUsersByRole("delegate"),
+        getSchools()
+      ])
+
+      if (teachersResult.success) setTeachers(teachersResult.users)
+      if (studentsResult.success) setStudents(studentsResult.users)
+      if (monitorsResult.success) setMonitors(monitorsResult.users)
+      if (delegatesResult.success) setDelegates(delegatesResult.users)
+      if (schoolsResult.success) setSchools(schoolsResult.schools)
+
+      // Get pending users (not approved)
+      const allUsers = [
+        ...(teachersResult.users || []),
+        ...(studentsResult.users || []),
+        ...(monitorsResult.users || []),
+        ...(delegatesResult.users || [])
+      ]
+      setPendingUsers(allUsers.filter(user => !user.isApproved))
+
+    } catch (error) {
+      toast({
+        title: "Error loading data",
+        description: "Failed to load dashboard data",
+        variant: "destructive"
+      })
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const handleApproveUser = async (userId: string) => {
+    setActionLoading(prev => ({ ...prev, [userId]: true }))
+    
+    try {
+      const result = await approveUser(userId)
+      if (result.success) {
+        toast({
+          title: "User approved",
+          description: "User has been approved and can now access the system"
+        })
+        loadData() // Refresh data
+      } else {
+        toast({
+          title: "Error approving user",
+          description: result.error,
+          variant: "destructive"
+        })
+      }
+    } catch (error) {
+      toast({
+        title: "Error approving user",
+        description: "An unexpected error occurred",
+        variant: "destructive"
+      })
+    } finally {
+      setActionLoading(prev => ({ ...prev, [userId]: false }))
+    }
+  }
+
+  const handleDeactivateUser = async (userId: string) => {
+    setActionLoading(prev => ({ ...prev, [userId]: true }))
+    
+    try {
+      const result = await deactivateUser(userId)
+      if (result.success) {
+        toast({
+          title: "User deactivated",
+          description: "User has been deactivated"
+        })
+        loadData() // Refresh data
+      } else {
+        toast({
+          title: "Error deactivating user",
+          description: result.error,
+          variant: "destructive"
+        })
+      }
+    } catch (error) {
+      toast({
+        title: "Error deactivating user",
+        description: "An unexpected error occurred",
+        variant: "destructive"
+      })
+    } finally {
+      setActionLoading(prev => ({ ...prev, [userId]: false }))
+    }
+  }
+
+  const handleCreateSchool = async () => {
+    if (!newSchool.name || !newSchool.code) {
+      toast({
+        title: "Missing information",
+        description: "Please fill in all required fields",
+        variant: "destructive"
+      })
+      return
+    }
+
+    try {
+      const result = await createSchool({
+        name: newSchool.name,
+        code: newSchool.code,
+        address: newSchool.address,
+        departments: []
+      })
+
+      if (result.success) {
+        toast({
+          title: "School created",
+          description: "New school has been created successfully"
+        })
+        setNewSchool({ name: "", code: "", address: "", departments: [] })
+        loadData()
+      } else {
+        toast({
+          title: "Error creating school",
+          description: result.error,
+          variant: "destructive"
+        })
+      }
+    } catch (error) {
+      toast({
+        title: "Error creating school",
+        description: "An unexpected error occurred",
+        variant: "destructive"
+      })
+    }
+  }
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center min-h-screen">
+        <Loader2 className="h-8 w-8 animate-spin" />
+      </div>
+    )
+  }
 
   return (
     <div className="space-y-6">
@@ -100,17 +250,64 @@ export default function AdminDashboard({ user }: AdminDashboardProps) {
 
         <Card className="shadow-lg border-blue-100 bg-gradient-to-br from-blue-50 to-white">
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium text-blue-900">Active Semester</CardTitle>
+            <CardTitle className="text-sm font-medium text-blue-900">Pending Approvals</CardTitle>
             <Calendar className="h-4 w-4 text-blue-600" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold text-blue-900">Fall 2024</div>
-            <p className="text-xs text-blue-600">Current academic term</p>
+            <div className="text-2xl font-bold text-blue-900">{pendingUsers.length}</div>
+            <p className="text-xs text-blue-600">Awaiting approval</p>
           </CardContent>
         </Card>
       </div>
 
-      {/* Add Analytics Section before Management Tabs */}
+      {/* Pending Approvals Alert */}
+      {pendingUsers.length > 0 && (
+        <Card className="border-orange-200 bg-orange-50">
+          <CardHeader>
+            <CardTitle className="text-orange-800">Pending User Approvals</CardTitle>
+            <CardDescription className="text-orange-700">
+              {pendingUsers.length} users are waiting for approval to access the system
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <div className="space-y-2">
+              {pendingUsers.slice(0, 3).map((user) => (
+                <div key={user.id} className="flex items-center justify-between p-2 bg-white rounded border">
+                  <div>
+                    <span className="font-medium">{user.firstName} {user.lastName}</span>
+                    <span className="text-sm text-gray-500 ml-2">({user.role})</span>
+                  </div>
+                  <div className="flex space-x-2">
+                    <Button
+                      size="sm"
+                      onClick={() => handleApproveUser(user.id)}
+                      disabled={actionLoading[user.id]}
+                      className="bg-green-600 hover:bg-green-700"
+                    >
+                      {actionLoading[user.id] ? <Loader2 className="h-3 w-3 animate-spin" /> : <CheckCircle className="h-3 w-3" />}
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="destructive"
+                      onClick={() => handleDeactivateUser(user.id)}
+                      disabled={actionLoading[user.id]}
+                    >
+                      <XCircle className="h-3 w-3" />
+                    </Button>
+                  </div>
+                </div>
+              ))}
+              {pendingUsers.length > 3 && (
+                <p className="text-sm text-orange-600">
+                  And {pendingUsers.length - 3} more users pending approval...
+                </p>
+              )}
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {/* Analytics Section */}
       <Card className="shadow-lg border-blue-100">
         <CardHeader className="bg-gradient-to-r from-blue-50 to-blue-100 border-b border-blue-200">
           <CardTitle className="text-blue-900">Attendance Analytics</CardTitle>
@@ -123,18 +320,21 @@ export default function AdminDashboard({ user }: AdminDashboardProps) {
 
       {/* Management Tabs */}
       <Tabs defaultValue="schools" className="space-y-4">
-        <TabsList className="grid w-full grid-cols-6 bg-blue-50 border border-blue-200">
+        <TabsList className="grid w-full grid-cols-7 bg-blue-50 border border-blue-200">
           <TabsTrigger value="schools" className="data-[state=active]:bg-blue-600 data-[state=active]:text-white">
             Schools
-          </TabsTrigger>
-          <TabsTrigger value="departments" className="data-[state=active]:bg-blue-600 data-[state=active]:text-white">
-            Departments
           </TabsTrigger>
           <TabsTrigger value="teachers" className="data-[state=active]:bg-blue-600 data-[state=active]:text-white">
             Teachers
           </TabsTrigger>
           <TabsTrigger value="students" className="data-[state=active]:bg-blue-600 data-[state=active]:text-white">
             Students
+          </TabsTrigger>
+          <TabsTrigger value="monitors" className="data-[state=active]:bg-blue-600 data-[state=active]:text-white">
+            Monitors
+          </TabsTrigger>
+          <TabsTrigger value="delegates" className="data-[state=active]:bg-blue-600 data-[state=active]:text-white">
+            Delegates
           </TabsTrigger>
           <TabsTrigger value="semesters" className="data-[state=active]:bg-blue-600 data-[state=active]:text-white">
             Semesters
@@ -169,13 +369,37 @@ export default function AdminDashboard({ user }: AdminDashboardProps) {
                 <div className="space-y-4">
                   <div>
                     <Label htmlFor="school-name">School Name</Label>
-                    <Input id="school-name" placeholder="e.g., School of Engineering" />
+                    <Input 
+                      id="school-name" 
+                      placeholder="e.g., School of Engineering"
+                      value={newSchool.name}
+                      onChange={(e) => setNewSchool(prev => ({ ...prev, name: e.target.value }))}
+                    />
                   </div>
                   <div>
-                    <Label htmlFor="school-description">Description</Label>
-                    <Input id="school-description" placeholder="Brief description" />
+                    <Label htmlFor="school-code">School Code</Label>
+                    <Input 
+                      id="school-code" 
+                      placeholder="e.g., ENG"
+                      value={newSchool.code}
+                      onChange={(e) => setNewSchool(prev => ({ ...prev, code: e.target.value }))}
+                    />
                   </div>
-                  <Button className="bg-blue-600 hover:bg-blue-700 text-white w-full">Create School</Button>
+                  <div>
+                    <Label htmlFor="school-address">Address</Label>
+                    <Input 
+                      id="school-address" 
+                      placeholder="School address"
+                      value={newSchool.address}
+                      onChange={(e) => setNewSchool(prev => ({ ...prev, address: e.target.value }))}
+                    />
+                  </div>
+                  <Button 
+                    className="bg-blue-600 hover:bg-blue-700 text-white w-full"
+                    onClick={handleCreateSchool}
+                  >
+                    Create School
+                  </Button>
                 </div>
               </DialogContent>
             </Dialog>
@@ -186,9 +410,9 @@ export default function AdminDashboard({ user }: AdminDashboardProps) {
               <TableHeader>
                 <TableRow>
                   <TableHead>School Name</TableHead>
-                  <TableHead>Departments</TableHead>
-                  <TableHead>Students</TableHead>
-                  <TableHead>Teachers</TableHead>
+                  <TableHead>Code</TableHead>
+                  <TableHead>Address</TableHead>
+                  <TableHead>Status</TableHead>
                   <TableHead>Actions</TableHead>
                 </TableRow>
               </TableHeader>
@@ -196,9 +420,13 @@ export default function AdminDashboard({ user }: AdminDashboardProps) {
                 {schools.map((school) => (
                   <TableRow key={school.id}>
                     <TableCell className="font-medium">{school.name}</TableCell>
-                    <TableCell>{school.departments}</TableCell>
-                    <TableCell>{school.students}</TableCell>
-                    <TableCell>{school.teachers}</TableCell>
+                    <TableCell>{school.code}</TableCell>
+                    <TableCell>{school.address}</TableCell>
+                    <TableCell>
+                      <Badge variant={school.isActive ? "default" : "secondary"}>
+                        {school.isActive ? "Active" : "Inactive"}
+                      </Badge>
+                    </TableCell>
                     <TableCell>
                       <div className="flex space-x-2">
                         <Button variant="outline" size="sm">
@@ -220,46 +448,6 @@ export default function AdminDashboard({ user }: AdminDashboardProps) {
         <TabsContent value="teachers" className="space-y-4">
           <div className="flex justify-between items-center">
             <h3 className="text-lg font-semibold">Teacher Management</h3>
-            <Dialog>
-              <DialogTrigger asChild>
-                <Button className="bg-blue-600 hover:bg-blue-700 text-white">
-                  <Plus className="h-4 w-4 mr-2" />
-                  Add Teacher
-                </Button>
-              </DialogTrigger>
-              <DialogContent>
-                <DialogHeader>
-                  <DialogTitle>Register New Teacher</DialogTitle>
-                  <DialogDescription>Add a new teacher to the system</DialogDescription>
-                </DialogHeader>
-                <div className="space-y-4">
-                  <div>
-                    <Label htmlFor="teacher-name">Full Name</Label>
-                    <Input id="teacher-name" placeholder="Prof. John Doe" />
-                  </div>
-                  <div>
-                    <Label htmlFor="teacher-email">Email</Label>
-                    <Input id="teacher-email" type="email" placeholder="john.doe@university.edu" />
-                  </div>
-                  <div>
-                    <Label htmlFor="teacher-department">Department</Label>
-                    <Select>
-                      <SelectTrigger>
-                        <SelectValue placeholder="Select department" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {departments.map((dept) => (
-                          <SelectItem key={dept.id} value={dept.name}>
-                            {dept.name}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <Button className="bg-blue-600 hover:bg-blue-700 text-white w-full">Register Teacher</Button>
-                </div>
-              </DialogContent>
-            </Dialog>
           </div>
 
           <Card className="shadow-lg border-blue-100">
@@ -269,24 +457,48 @@ export default function AdminDashboard({ user }: AdminDashboardProps) {
                   <TableHead>Name</TableHead>
                   <TableHead>Email</TableHead>
                   <TableHead>Department</TableHead>
-                  <TableHead>Courses</TableHead>
+                  <TableHead>School</TableHead>
+                  <TableHead>Status</TableHead>
                   <TableHead>Actions</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {teachers.map((teacher) => (
                   <TableRow key={teacher.id}>
-                    <TableCell className="font-medium">{teacher.name}</TableCell>
+                    <TableCell className="font-medium">
+                      {teacher.firstName} {teacher.lastName}
+                    </TableCell>
                     <TableCell>{teacher.email}</TableCell>
                     <TableCell>{teacher.department}</TableCell>
-                    <TableCell>{teacher.courses}</TableCell>
+                    <TableCell>{teacher.school}</TableCell>
+                    <TableCell>
+                      <Badge variant={teacher.isApproved ? "default" : "destructive"}>
+                        {teacher.isApproved ? "Approved" : "Pending"}
+                      </Badge>
+                    </TableCell>
                     <TableCell>
                       <div className="flex space-x-2">
-                        <Button variant="outline" size="sm">
-                          <Edit className="h-4 w-4" />
-                        </Button>
-                        <Button variant="outline" size="sm">
-                          <Trash2 className="h-4 w-4" />
+                        {!teacher.isApproved && (
+                          <Button 
+                            size="sm" 
+                            onClick={() => handleApproveUser(teacher.id)}
+                            disabled={actionLoading[teacher.id]}
+                            className="bg-green-600 hover:bg-green-700"
+                          >
+                            {actionLoading[teacher.id] ? (
+                              <Loader2 className="h-3 w-3 animate-spin" />
+                            ) : (
+                              <CheckCircle className="h-3 w-3" />
+                            )}
+                          </Button>
+                        )}
+                        <Button 
+                          variant="outline" 
+                          size="sm"
+                          onClick={() => handleDeactivateUser(teacher.id)}
+                          disabled={actionLoading[teacher.id]}
+                        >
+                          <XCircle className="h-4 w-4" />
                         </Button>
                       </div>
                     </TableCell>
@@ -301,65 +513,6 @@ export default function AdminDashboard({ user }: AdminDashboardProps) {
         <TabsContent value="students" className="space-y-4">
           <div className="flex justify-between items-center">
             <h3 className="text-lg font-semibold">Student Management</h3>
-            <Dialog>
-              <DialogTrigger asChild>
-                <Button className="bg-blue-600 hover:bg-blue-700 text-white">
-                  <Plus className="h-4 w-4 mr-2" />
-                  Add Student
-                </Button>
-              </DialogTrigger>
-              <DialogContent>
-                <DialogHeader>
-                  <DialogTitle>Register New Student</DialogTitle>
-                  <DialogDescription>Add a new student to the system</DialogDescription>
-                </DialogHeader>
-                <div className="space-y-4">
-                  <div>
-                    <Label htmlFor="student-name">Full Name</Label>
-                    <Input id="student-name" placeholder="John Smith" />
-                  </div>
-                  <div>
-                    <Label htmlFor="student-matricule">Matricule Number</Label>
-                    <Input id="student-matricule" placeholder="ENG2024001" />
-                  </div>
-                  <div>
-                    <Label htmlFor="student-email">Email</Label>
-                    <Input id="student-email" type="email" placeholder="john.smith@student.university.edu" />
-                  </div>
-                  <div>
-                    <Label htmlFor="student-department">Department</Label>
-                    <Select>
-                      <SelectTrigger>
-                        <SelectValue placeholder="Select department" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {departments.map((dept) => (
-                          <SelectItem key={dept.id} value={dept.name}>
-                            {dept.name}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <div>
-                    <Label htmlFor="student-semester">Semester</Label>
-                    <Select>
-                      <SelectTrigger>
-                        <SelectValue placeholder="Select semester" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {semesters.map((semester) => (
-                          <SelectItem key={semester.id} value={semester.name}>
-                            {semester.name}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <Button className="bg-blue-600 hover:bg-blue-700 text-white w-full">Register Student</Button>
-                </div>
-              </DialogContent>
-            </Dialog>
           </div>
 
           <Card className="shadow-lg border-blue-100">
@@ -367,26 +520,50 @@ export default function AdminDashboard({ user }: AdminDashboardProps) {
               <TableHeader>
                 <TableRow>
                   <TableHead>Name</TableHead>
+                  <TableHead>Email</TableHead>
                   <TableHead>Matricule</TableHead>
                   <TableHead>Department</TableHead>
-                  <TableHead>Semester</TableHead>
+                  <TableHead>Status</TableHead>
                   <TableHead>Actions</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {students.map((student) => (
                   <TableRow key={student.id}>
-                    <TableCell className="font-medium">{student.name}</TableCell>
-                    <TableCell>{student.matricule}</TableCell>
+                    <TableCell className="font-medium">
+                      {student.firstName} {student.lastName}
+                    </TableCell>
+                    <TableCell>{student.email}</TableCell>
+                    <TableCell>{student.matriculeNumber}</TableCell>
                     <TableCell>{student.department}</TableCell>
-                    <TableCell>{student.semester}</TableCell>
+                    <TableCell>
+                      <Badge variant={student.isApproved ? "default" : "destructive"}>
+                        {student.isApproved ? "Approved" : "Pending"}
+                      </Badge>
+                    </TableCell>
                     <TableCell>
                       <div className="flex space-x-2">
-                        <Button variant="outline" size="sm">
-                          <Edit className="h-4 w-4" />
-                        </Button>
-                        <Button variant="outline" size="sm">
-                          <Trash2 className="h-4 w-4" />
+                        {!student.isApproved && (
+                          <Button 
+                            size="sm" 
+                            onClick={() => handleApproveUser(student.id)}
+                            disabled={actionLoading[student.id]}
+                            className="bg-green-600 hover:bg-green-700"
+                          >
+                            {actionLoading[student.id] ? (
+                              <Loader2 className="h-3 w-3 animate-spin" />
+                            ) : (
+                              <CheckCircle className="h-3 w-3" />
+                            )}
+                          </Button>
+                        )}
+                        <Button 
+                          variant="outline" 
+                          size="sm"
+                          onClick={() => handleDeactivateUser(student.id)}
+                          disabled={actionLoading[student.id]}
+                        >
+                          <XCircle className="h-4 w-4" />
                         </Button>
                       </div>
                     </TableCell>
@@ -397,73 +574,126 @@ export default function AdminDashboard({ user }: AdminDashboardProps) {
           </Card>
         </TabsContent>
 
-        {/* Departments Tab */}
-        <TabsContent value="departments" className="space-y-4">
+        {/* Monitors Tab */}
+        <TabsContent value="monitors" className="space-y-4">
           <div className="flex justify-between items-center">
-            <h3 className="text-lg font-semibold">Department Management</h3>
-            <Dialog>
-              <DialogTrigger asChild>
-                <Button className="bg-blue-600 hover:bg-blue-700 text-white">
-                  <Plus className="h-4 w-4 mr-2" />
-                  Add Department
-                </Button>
-              </DialogTrigger>
-              <DialogContent>
-                <DialogHeader>
-                  <DialogTitle>Create New Department</DialogTitle>
-                  <DialogDescription>Add a new department to a school</DialogDescription>
-                </DialogHeader>
-                <div className="space-y-4">
-                  <div>
-                    <Label htmlFor="dept-name">Department Name</Label>
-                    <Input id="dept-name" placeholder="Computer Science" />
-                  </div>
-                  <div>
-                    <Label htmlFor="dept-school">School</Label>
-                    <Select>
-                      <SelectTrigger>
-                        <SelectValue placeholder="Select school" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {schools.map((school) => (
-                          <SelectItem key={school.id} value={school.name}>
-                            {school.name}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <Button className="bg-blue-600 hover:bg-blue-700 text-white w-full">Create Department</Button>
-                </div>
-              </DialogContent>
-            </Dialog>
+            <h3 className="text-lg font-semibold">Monitor Management</h3>
           </div>
 
           <Card className="shadow-lg border-blue-100">
             <Table>
               <TableHeader>
                 <TableRow>
+                  <TableHead>Name</TableHead>
+                  <TableHead>Email</TableHead>
                   <TableHead>Department</TableHead>
                   <TableHead>School</TableHead>
-                  <TableHead>Teachers</TableHead>
-                  <TableHead>Students</TableHead>
+                  <TableHead>Status</TableHead>
                   <TableHead>Actions</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {departments.map((dept) => (
-                  <TableRow key={dept.id}>
-                    <TableCell className="font-medium">{dept.name}</TableCell>
-                    <TableCell>{dept.school}</TableCell>
-                    <TableCell>{dept.teachers}</TableCell>
-                    <TableCell>{dept.students}</TableCell>
+                {monitors.map((monitor) => (
+                  <TableRow key={monitor.id}>
+                    <TableCell className="font-medium">
+                      {monitor.firstName} {monitor.lastName}
+                    </TableCell>
+                    <TableCell>{monitor.email}</TableCell>
+                    <TableCell>{monitor.department}</TableCell>
+                    <TableCell>{monitor.school}</TableCell>
+                    <TableCell>
+                      <Badge variant={monitor.isApproved ? "default" : "destructive"}>
+                        {monitor.isApproved ? "Approved" : "Pending"}
+                      </Badge>
+                    </TableCell>
                     <TableCell>
                       <div className="flex space-x-2">
-                        <Button variant="outline" size="sm">
-                          <Edit className="h-4 w-4" />
+                        {!monitor.isApproved && (
+                          <Button 
+                            size="sm" 
+                            onClick={() => handleApproveUser(monitor.id)}
+                            disabled={actionLoading[monitor.id]}
+                            className="bg-green-600 hover:bg-green-700"
+                          >
+                            {actionLoading[monitor.id] ? (
+                              <Loader2 className="h-3 w-3 animate-spin" />
+                            ) : (
+                              <CheckCircle className="h-3 w-3" />
+                            )}
+                          </Button>
+                        )}
+                        <Button 
+                          variant="outline" 
+                          size="sm"
+                          onClick={() => handleDeactivateUser(monitor.id)}
+                          disabled={actionLoading[monitor.id]}
+                        >
+                          <XCircle className="h-4 w-4" />
                         </Button>
-                        <Button variant="outline" size="sm">
-                          <Trash2 className="h-4 w-4" />
+                      </div>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </Card>
+        </TabsContent>
+
+        {/* Delegates Tab */}
+        <TabsContent value="delegates" className="space-y-4">
+          <div className="flex justify-between items-center">
+            <h3 className="text-lg font-semibold">Delegate Management</h3>
+          </div>
+
+          <Card className="shadow-lg border-blue-100">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Name</TableHead>
+                  <TableHead>Email</TableHead>
+                  <TableHead>Class</TableHead>
+                  <TableHead>Department</TableHead>
+                  <TableHead>Status</TableHead>
+                  <TableHead>Actions</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {delegates.map((delegate) => (
+                  <TableRow key={delegate.id}>
+                    <TableCell className="font-medium">
+                      {delegate.firstName} {delegate.lastName}
+                    </TableCell>
+                    <TableCell>{delegate.email}</TableCell>
+                    <TableCell>{delegate.class}</TableCell>
+                    <TableCell>{delegate.department}</TableCell>
+                    <TableCell>
+                      <Badge variant={delegate.isApproved ? "default" : "destructive"}>
+                        {delegate.isApproved ? "Approved" : "Pending"}
+                      </Badge>
+                    </TableCell>
+                    <TableCell>
+                      <div className="flex space-x-2">
+                        {!delegate.isApproved && (
+                          <Button 
+                            size="sm" 
+                            onClick={() => handleApproveUser(delegate.id)}
+                            disabled={actionLoading[delegate.id]}
+                            className="bg-green-600 hover:bg-green-700"
+                          >
+                            {actionLoading[delegate.id] ? (
+                              <Loader2 className="h-3 w-3 animate-spin" />
+                            ) : (
+                              <CheckCircle className="h-3 w-3" />
+                            )}
+                          </Button>
+                        )}
+                        <Button 
+                          variant="outline" 
+                          size="sm"
+                          onClick={() => handleDeactivateUser(delegate.id)}
+                          disabled={actionLoading[delegate.id]}
+                        >
+                          <XCircle className="h-4 w-4" />
                         </Button>
                       </div>
                     </TableCell>
@@ -527,7 +757,9 @@ export default function AdminDashboard({ user }: AdminDashboardProps) {
                     <TableCell>{semester.startDate}</TableCell>
                     <TableCell>{semester.endDate}</TableCell>
                     <TableCell>
-                      <Badge variant={semester.status === "Active" ? "default" : "secondary"}>{semester.status}</Badge>
+                      <Badge variant={semester.status === "Active" ? "default" : "secondary"}>
+                        {semester.status}
+                      </Badge>
                     </TableCell>
                     <TableCell>
                       <div className="flex space-x-2">
