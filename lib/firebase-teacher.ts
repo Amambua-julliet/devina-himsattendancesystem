@@ -14,106 +14,175 @@ import type { Course, AttendanceRecord, UserProfile } from "@/types/user"
 import { formatTimestampToDate } from "./firebase-firestore"
 import { addAttendanceRecord } from "./firebase-firestore"
 
-// Get courses taught by a specific teacher
+// Get courses taught by a specific teacher with enhanced error handling
 export async function getTeacherCourses(teacherId: string): Promise<Course[]> {
-  const q = query(collection(db, "courses"), where("teacherId", "==", teacherId))
-  const querySnapshot = await getDocs(q)
-  const courses = querySnapshot.docs.map((doc) => {
-    const data = doc.data() as Omit<Course, "createdAt" | "updatedAt"> & {
-      createdAt: Timestamp
-      updatedAt: Timestamp
-    }
-    return {
-      id: doc.id,
-      ...data,
-      createdAt: formatTimestampToDate(data.createdAt),
-      updatedAt: formatTimestampToDate(data.updatedAt),
-    } as Course
-  })
-  return courses
-}
-
-// Get students enrolled in a specific course
-export async function getStudentsInCourse(courseId: string): Promise<UserProfile[]> {
-  const courseDoc = await getDocs(query(collection(db, "courses"), where("__name__", "==", courseId)))
-  if (courseDoc.empty) {
-    return []
-  }
-  const courseData = courseDoc.docs[0].data() as Course
-  const studentUids = courseData.students || []
-
-  if (studentUids.length === 0) {
-    return []
-  }
-
-  // Firestore `in` query has a limit of 10
-  const studentProfiles: UserProfile[] = []
-  const chunkSize = 10
-  for (let i = 0; i < studentUids.length; i += chunkSize) {
-    const chunk = studentUids.slice(i, i + chunkSize)
-    const q = query(collection(db, "users"), where("uid", "in", chunk))
+  try {
+    if (!teacherId) throw new Error("Teacher ID is required")
+    
+    const q = query(collection(db, "courses"), where("teacherId", "==", teacherId))
     const querySnapshot = await getDocs(q)
-    querySnapshot.docs.forEach((doc) => {
-      const data = doc.data() as Omit<UserProfile, "createdAt" | "updatedAt"> & {
-        createdAt: Timestamp
-        updatedAt: Timestamp
-      }
-      studentProfiles.push({
-        uid: doc.id,
-        ...data,
-        createdAt: formatTimestampToDate(data.createdAt),
-        updatedAt: formatTimestampToDate(data.updatedAt),
-      } as UserProfile)
-    })
-  }
+    
+    if (querySnapshot.empty) return []
 
-  return studentProfiles
+    return querySnapshot.docs.map((doc) => {
+      const data = doc.data()
+      return {
+        id: doc.id,
+        name: data.name || "Unnamed Course",
+        departmentId: data.departmentId || "",
+        teacherId: data.teacherId,
+        students: data.students || [],
+        semester: data.semester || "First Semester",
+        createdAt: data.createdAt ? formatTimestampToDate(data.createdAt) : new Date(),
+        updatedAt: data.updatedAt ? formatTimestampToDate(data.updatedAt) : new Date(),
+      } as Course
+    })
+  } catch (error) {
+    console.error("Error fetching teacher courses:", error)
+    throw new Error("Failed to fetch courses. Please try again later.")
+  }
 }
 
-// Record attendance for a student in a course
+// Get students enrolled in a specific course with batching and error handling
+export async function getStudentsInCourse(courseId: string): Promise<UserProfile[]> {
+  try {
+    if (!courseId) throw new Error("Course ID is required")
+
+    // Get course document
+    const courseQuery = query(collection(db, "courses"), where("__name__", "==", courseId))
+    const courseSnapshot = await getDocs(courseQuery)
+    
+    if (courseSnapshot.empty) {
+      throw new Error("Course not found")
+    }
+
+    const courseData = courseSnapshot.docs[0].data()
+    const studentUids = courseData.students || []
+
+    if (studentUids.length === 0) return []
+
+    // Process students in batches of 10 (Firestore limit for 'in' queries)
+    const batchSize = 10
+    const studentProfiles: UserProfile[] = []
+
+    for (let i = 0; i < studentUids.length; i += batchSize) {
+      const batch = studentUids.slice(i, i + batchSize)
+      const studentsQuery = query(collection(db, "users"), where("uid", "in", batch))
+      const studentsSnapshot = await getDocs(studentsQuery)
+
+      studentsSnapshot.docs.forEach((doc) => {
+        const data = doc.data()
+        studentProfiles.push({
+          uid: doc.id,
+          email: data.email || "",
+          displayName: data.displayName || "Unknown",
+          photoURL: data.photoURL || null,
+          role: data.role || "student",
+          schoolId: data.schoolId || "",
+          departmentId: data.departmentId || "",
+          courseIds: data.courseIds || [],
+          createdAt: data.createdAt ? formatTimestampToDate(data.createdAt) : new Date(),
+          updatedAt: data.updatedAt ? formatTimestampToDate(data.updatedAt) : new Date(),
+        } as UserProfile)
+      })
+    }
+
+    return studentProfiles
+  } catch (error) {
+    console.error("Error fetching course students:", error)
+    throw new Error("Failed to fetch students. Please try again later.")
+  }
+}
+
+// Record attendance with validation and error handling
 export async function recordStudentAttendance(
   studentId: string,
   courseId: string,
   date: Date,
   status: "present" | "absent" | "late" | "excused",
-  recordedBy: string, // Teacher's UID
+  recordedBy: string,
 ): Promise<AttendanceRecord> {
-  return addAttendanceRecord(studentId, courseId, date, status, recordedBy)
-}
-
-// Get attendance records for a specific course
-export async function getCourseAttendanceRecords(courseId: string): Promise<AttendanceRecord[]> {
-  const q = query(collection(db, "attendance"), where("courseId", "==", courseId))
-  const querySnapshot = await getDocs(q)
-  const records = querySnapshot.docs.map((doc) => {
-    const data = doc.data() as Omit<AttendanceRecord, "createdAt" | "updatedAt" | "date"> & {
-      createdAt: Timestamp
-      updatedAt: Timestamp
-      date: Timestamp
+  try {
+    if (!studentId || !courseId || !recordedBy) {
+      throw new Error("Missing required parameters")
     }
-    return {
-      id: doc.id,
-      ...data,
-      date: formatTimestampToDate(data.date),
-      createdAt: formatTimestampToDate(data.createdAt),
-      updatedAt: formatTimestampToDate(data.updatedAt),
-    } as AttendanceRecord
-  })
-  return records
+
+    if (!date || !(date instanceof Date)) {
+      throw new Error("Invalid date provided")
+    }
+
+    if (!["present", "absent", "late", "excused"].includes(status)) {
+      throw new Error("Invalid attendance status")
+    }
+
+    return await addAttendanceRecord(studentId, courseId, date, status, recordedBy)
+  } catch (error) {
+    console.error("Error recording attendance:", error)
+    throw new Error("Failed to record attendance. Please try again.")
+  }
 }
 
-// Enroll a student in a course (teacher can do this)
+// Get attendance records with improved query and error handling
+export async function getCourseAttendanceRecords(courseId: string): Promise<AttendanceRecord[]> {
+  try {
+    if (!courseId) throw new Error("Course ID is required")
+
+    const q = query(collection(db, "attendance"), where("courseId", "==", courseId))
+    const querySnapshot = await getDocs(q)
+    
+    if (querySnapshot.empty) return []
+
+    return querySnapshot.docs.map((doc) => {
+      const data = doc.data()
+      return {
+        id: doc.id,
+        studentId: data.studentId,
+        courseId: data.courseId,
+        status: data.status || "absent",
+        recordedBy: data.recordedBy,
+        date: data.date ? formatTimestampToDate(data.date) : new Date(),
+        createdAt: data.createdAt ? formatTimestampToDate(data.createdAt) : new Date(),
+        updatedAt: data.updatedAt ? formatTimestampToDate(data.updatedAt) : new Date(),
+      } as AttendanceRecord
+    })
+  } catch (error) {
+    console.error("Error fetching attendance records:", error)
+    throw new Error("Failed to fetch attendance records. Please try again later.")
+  }
+}
+
+// Enroll student with validation
 export async function enrollStudentInCourse(courseId: string, studentId: string): Promise<void> {
-  const courseRef = doc(db, "courses", courseId)
-  await updateDoc(courseRef, {
-    students: arrayUnion(studentId),
-  })
+  try {
+    if (!courseId || !studentId) {
+      throw new Error("Course ID and Student ID are required")
+    }
+
+    const courseRef = doc(db, "courses", courseId)
+    await updateDoc(courseRef, {
+      students: arrayUnion(studentId),
+      updatedAt: new Date(),
+    })
+  } catch (error) {
+    console.error("Error enrolling student:", error)
+    throw new Error("Failed to enroll student. Please try again.")
+  }
 }
 
-// Remove a student from a course (teacher can do this)
+// Remove student with validation
 export async function removeStudentFromCourse(courseId: string, studentId: string): Promise<void> {
-  const courseRef = doc(db, "courses", courseId)
-  await updateDoc(courseRef, {
-    students: arrayRemove(studentId),
-  })
+  try {
+    if (!courseId || !studentId) {
+      throw new Error("Course ID and Student ID are required")
+    }
+
+    const courseRef = doc(db, "courses", courseId)
+    await updateDoc(courseRef, {
+      students: arrayRemove(studentId),
+      updatedAt: new Date(),
+    })
+  } catch (error) {
+    console.error("Error removing student:", error)
+    throw new Error("Failed to remove student. Please try again.")
+  }
 }

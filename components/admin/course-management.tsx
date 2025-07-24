@@ -1,396 +1,307 @@
 "use client"
 
 import { useState, useEffect } from "react"
-import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "@/components/ui/table"
 import { Button } from "@/components/ui/button"
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog"
-import { Label } from "@/components/ui/label"
 import { Input } from "@/components/ui/input"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import type { Course, Department, UserProfile } from "@/types/user"
-import {
-  addCourse,
-  getAllCourses,
-  updateCourse,
-  deleteCourse,
-  getAllDepartments,
-  getAllUsers,
-} from "@/lib/firebase-firestore"
+import { Label } from "@/components/ui/label"
+import { Checkbox } from "@/components/ui/checkbox"
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
+import { Badge } from "@/components/ui/badge"
 import { useToast } from "@/hooks/use-toast"
-import { PlusCircle, Trash2, Edit } from "lucide-react"
+import { collection, getDocs, addDoc, updateDoc, doc, deleteDoc } from "firebase/firestore"
+import { db as firestore } from "@/lib/firebase-config"
+import type { Course, UserProfile, Department, Semester } from "@/types/user"
 
-export function CourseManagement() {
+interface CourseFormData {
+  name: string
+  departmentId: string
+  teacherId: string
+  students: string[]
+  semester: Semester
+}
+
+export default function CourseManagement() {
+  const { toast } = useToast()
   const [courses, setCourses] = useState<Course[]>([])
   const [departments, setDepartments] = useState<Department[]>([])
   const [teachers, setTeachers] = useState<UserProfile[]>([])
   const [students, setStudents] = useState<UserProfile[]>([])
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
-  const [isAddDialogOpen, setIsAddDialogOpen] = useState(false)
-  const [isEditDialogOpen, setIsEditDialogOpen] = useState(false)
-  const [newCourseName, setNewCourseName] = useState("")
-  const [newCourseDepartmentId, setNewCourseDepartmentId] = useState("")
-  const [newCourseTeacherId, setNewCourseTeacherId] = useState("")
-  const [newCourseStudents, setNewCourseStudents] = useState<string[]>([])
-  const [selectedCourse, setSelectedCourse] = useState<Course | null>(null)
-  const [editCourseName, setEditCourseName] = useState("")
-  const [editCourseDepartmentId, setEditCourseDepartmentId] = useState("")
-  const [editCourseTeacherId, setEditCourseTeacherId] = useState("")
-  const [editCourseStudents, setEditCourseStudents] = useState<string[]>([])
-  const { toast } = useToast()
+  const [loading, setLoading] = useState(false)
+  const [showForm, setShowForm] = useState(false)
+  const [editingCourse, setEditingCourse] = useState<Course | null>(null)
+
+  const [formData, setFormData] = useState<CourseFormData>({
+    name: "",
+    departmentId: "",
+    teacherId: "",
+    students: [],
+    semester: "First Semester"
+  })
 
   useEffect(() => {
     fetchData()
   }, [])
 
   const fetchData = async () => {
-    setLoading(true)
-    setError(null)
     try {
-      const [fetchedCourses, fetchedDepartments, fetchedUsers] = await Promise.all([
-        getAllCourses(),
-        getAllDepartments(),
-        getAllUsers(),
-      ])
-      setCourses(fetchedCourses)
-      setDepartments(fetchedDepartments)
-      setTeachers(fetchedUsers.filter((user) => user.role === "teacher"))
-      setStudents(fetchedUsers.filter((user) => user.role === "student"))
-    } catch (err: any) {
-      setError(err.message || "Failed to fetch data.")
+      const coursesSnapshot = await getDocs(collection(firestore, "courses"))
+      const coursesData = coursesSnapshot.docs.map(doc => ({
+        id: doc.id,
+        ...doc.data(),
+        createdAt: doc.data().createdAt?.toDate() || new Date(),
+        updatedAt: doc.data().updatedAt?.toDate() || new Date(),
+      })) as Course[]
+      setCourses(coursesData)
+
+      const departmentsSnapshot = await getDocs(collection(firestore, "departments"))
+      const departmentsData = departmentsSnapshot.docs.map(doc => ({
+        id: doc.id,
+        ...doc.data(),
+        createdAt: doc.data().createdAt?.toDate() || new Date(),
+        updatedAt: doc.data().updatedAt?.toDate() || new Date(),
+      })) as Department[]
+      setDepartments(departmentsData)
+
+      const usersSnapshot = await getDocs(collection(firestore, "users"))
+      const usersData = usersSnapshot.docs.map(doc => ({
+        uid: doc.id,
+        ...doc.data(),
+        createdAt: doc.data().createdAt?.toDate() || new Date(),
+        updatedAt: doc.data().updatedAt?.toDate() || new Date(),
+      })) as UserProfile[]
+
+      setTeachers(usersData.filter(user => user.role === "teacher"))
+      setStudents(usersData.filter(user => user.role === "student"))
+    } catch (error) {
+      console.error("Error fetching data:", error)
       toast({
         title: "Error",
-        description: err.message || "Failed to fetch data.",
-        variant: "destructive",
+        description: "Failed to fetch data",
+        variant: "destructive"
       })
+    }
+  }
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setLoading(true)
+
+    try {
+      const courseData = {
+        ...formData,
+        createdAt: new Date(),
+        updatedAt: new Date()
+      }
+
+      if (editingCourse) {
+        await updateDoc(doc(firestore, "courses", editingCourse.id), courseData)
+        toast({ title: "Success", description: "Course updated successfully" })
+      } else {
+        await addDoc(collection(firestore, "courses"), courseData)
+        toast({ title: "Success", description: "Course created successfully" })
+      }
+
+      setFormData({ name: "", departmentId: "", teacherId: "", students: [], semester: "First Semester" })
+      setShowForm(false)
+      setEditingCourse(null)
+      fetchData()
+    } catch (error: any) {
+      toast({ title: "Error", description: error.message || "Failed to save course", variant: "destructive" })
     } finally {
       setLoading(false)
     }
   }
 
-  const handleAddCourse = async () => {
-    if (!newCourseName || !newCourseDepartmentId || !newCourseTeacherId) {
-      toast({
-        title: "Error",
-        description: "Course name, department, and teacher cannot be empty.",
-        variant: "destructive",
-      })
-      return
-    }
-    try {
-      await addCourse(newCourseName, newCourseDepartmentId, newCourseTeacherId, newCourseStudents)
-      toast({
-        title: "Success",
-        description: "Course added successfully.",
-      })
-      setIsAddDialogOpen(false)
-      setNewCourseName("")
-      setNewCourseDepartmentId("")
-      setNewCourseTeacherId("")
-      setNewCourseStudents([])
-      fetchData()
-    } catch (err: any) {
-      toast({
-        title: "Error",
-        description: err.message || "Failed to add course.",
-        variant: "destructive",
-      })
-    }
+  const handleEdit = (course: Course) => {
+    setEditingCourse(course)
+    setFormData({
+      name: course.name,
+      departmentId: course.departmentId,
+      teacherId: course.teacherId,
+      students: course.students,
+      semester: course.semester
+    })
+    setShowForm(true)
   }
 
-  const handleEditClick = (course: Course) => {
-    setSelectedCourse(course)
-    setEditCourseName(course.name)
-    setEditCourseDepartmentId(course.departmentId)
-    setEditCourseTeacherId(course.teacherId)
-    setEditCourseStudents(course.students || [])
-    setIsEditDialogOpen(true)
-  }
-
-  const handleSaveCourse = async () => {
-    if (!selectedCourse || !editCourseName || !editCourseDepartmentId || !editCourseTeacherId) {
-      toast({
-        title: "Error",
-        description: "Course name, department, and teacher cannot be empty.",
-        variant: "destructive",
-      })
-      return
-    }
-    try {
-      await updateCourse(selectedCourse.id, {
-        name: editCourseName,
-        departmentId: editCourseDepartmentId,
-        teacherId: editCourseTeacherId,
-        students: editCourseStudents,
-      })
-      toast({
-        title: "Success",
-        description: "Course updated successfully.",
-      })
-      setIsEditDialogOpen(false)
-      fetchData()
-    } catch (err: any) {
-      toast({
-        title: "Error",
-        description: err.message || "Failed to update course.",
-        variant: "destructive",
-      })
-    }
-  }
-
-  const handleDeleteCourse = async (id: string) => {
-    if (window.confirm("Are you sure you want to delete this course? This action cannot be undone.")) {
+  const handleDelete = async (courseId: string) => {
+    if (confirm("Are you sure you want to delete this course?")) {
       try {
-        await deleteCourse(id)
-        toast({
-          title: "Success",
-          description: "Course deleted successfully.",
-        })
+        await deleteDoc(doc(firestore, "courses", courseId))
+        toast({ title: "Success", description: "Course deleted successfully" })
         fetchData()
-      } catch (err: any) {
-        toast({
-          title: "Error",
-          description: err.message || "Failed to delete course.",
-          variant: "destructive",
-        })
+      } catch (error: any) {
+        toast({ title: "Error", description: error.message || "Failed to delete course", variant: "destructive" })
       }
     }
   }
 
+  const toggleStudent = (studentId: string) => {
+    setFormData(prev => ({
+      ...prev,
+      students: prev.students.includes(studentId)
+        ? prev.students.filter(id => id !== studentId)
+        : [...prev.students, studentId]
+    }))
+  }
+
+  const getTeacherEmail = (teacherId: string) => {
+    const teacher = teachers.find(t => t.uid === teacherId)
+    return teacher?.email || "Unknown"
+  }
+
   const getDepartmentName = (departmentId: string) => {
-    const department = departments.find((d) => d.id === departmentId)
-    return department ? department.name : "N/A"
+    const department = departments.find(d => d.id === departmentId)
+    return department?.name || "Unknown"
   }
 
-  const getTeacherName = (teacherId: string) => {
-    const teacher = teachers.find((t) => t.uid === teacherId)
-    return teacher ? teacher.displayName : "N/A"
-  }
-
-  const getStudentNames = (studentUids: string[]) => {
-    return studentUids
-      .map((uid) => {
-        const student = students.find((s) => s.uid === uid)
-        return student ? student.displayName : "Unknown"
-      })
-      .join(", ")
+  const getStudentNames = (studentIds: string[]) => {
+    return studentIds.map(id => students.find(s => s.uid === id)?.displayName || "Unknown")
   }
 
   return (
-    <div className="container mx-auto py-8">
-      <div className="flex justify-between items-center mb-6">
-        <h1 className="text-2xl font-bold">Course Management</h1>
-        <Button onClick={() => setIsAddDialogOpen(true)}>
-          <PlusCircle className="mr-2 h-4 w-4" /> Add Course
+    <div className="space-y-6">
+      <div className="flex justify-between items-center">
+        <h2 className="text-2xl font-bold">Course Management</h2>
+        <Button onClick={() => setShowForm(!showForm)}>
+          {showForm ? "Cancel" : "Add New Course"}
         </Button>
       </div>
-      <div className="rounded-md border">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Name</TableHead>
-              <TableHead>Department</TableHead>
-              <TableHead>Teacher</TableHead>
-              <TableHead>Students</TableHead>
-              <TableHead>Actions</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {courses.map((course) => (
-              <TableRow key={course.id}>
-                <TableCell>{course.name}</TableCell>
-                <TableCell>{getDepartmentName(course.departmentId)}</TableCell>
-                <TableCell>{getTeacherName(course.teacherId)}</TableCell>
-                <TableCell>{getStudentNames(course.students)}</TableCell>
-                <TableCell className="flex gap-2">
-                  <Button variant="outline" size="sm" onClick={() => handleEditClick(course)}>
-                    <Edit className="h-4 w-4" />
-                    <span className="sr-only">Edit</span>
-                  </Button>
-                  <Button variant="destructive" size="sm" onClick={() => handleDeleteCourse(course.id)}>
-                    <Trash2 className="h-4 w-4" />
-                    <span className="sr-only">Delete</span>
-                  </Button>
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </div>
 
-      {/* Add Course Dialog */}
-      <Dialog open={isAddDialogOpen} onOpenChange={setIsAddDialogOpen}>
-        <DialogContent className="sm:max-w-[425px]">
-          <DialogHeader>
-            <DialogTitle>Add New Course</DialogTitle>
-          </DialogHeader>
-          <div className="grid gap-4 py-4">
-            <div className="grid grid-cols-4 items-center gap-4">
-              <Label htmlFor="newCourseName" className="text-right">
-                Name
-              </Label>
-              <Input
-                id="newCourseName"
-                value={newCourseName}
-                onChange={(e) => setNewCourseName(e.target.value)}
-                className="col-span-3"
-              />
-            </div>
-            <div className="grid grid-cols-4 items-center gap-4">
-              <Label htmlFor="newCourseDepartment" className="text-right">
-                Department
-              </Label>
-              <Select value={newCourseDepartmentId} onValueChange={setNewCourseDepartmentId}>
-                <SelectTrigger className="col-span-3">
-                  <SelectValue placeholder="Select a department" />
-                </SelectTrigger>
-                <SelectContent>
-                  {departments.map((department) => (
-                    <SelectItem key={department.id} value={department.id}>
-                      {department.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="grid grid-cols-4 items-center gap-4">
-              <Label htmlFor="newCourseTeacher" className="text-right">
-                Teacher
-              </Label>
-              <Select value={newCourseTeacherId} onValueChange={setNewCourseTeacherId}>
-                <SelectTrigger className="col-span-3">
-                  <SelectValue placeholder="Select a teacher" />
-                </SelectTrigger>
-                <SelectContent>
-                  {teachers.map((teacher) => (
-                    <SelectItem key={teacher.uid} value={teacher.uid}>
-                      {teacher.displayName}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <div className="grid grid-cols-4 items-center gap-4">
-              <Label htmlFor="newCourseStudents" className="text-right">
-                Students
-              </Label>
-              {/* This Select component does not support multiple selection directly.
-                  For multiple selection, you would typically use a multi-select component
-                  or a custom implementation with checkboxes.
-                  For now, it will only allow selecting one student. */}
-              <Select
-                value={newCourseStudents[0] || ""} // Display the first selected student
-                onValueChange={(value) => setNewCourseStudents(value ? [value] : [])}
-              >
-                <SelectTrigger className="col-span-3">
-                  <SelectValue placeholder="Select students" />
-                </SelectTrigger>
-                <SelectContent>
-                  {students.map((student) => (
-                    <SelectItem key={student.uid} value={student.uid}>
-                      {student.displayName}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setIsAddDialogOpen(false)}>
-              Cancel
-            </Button>
-            <Button onClick={handleAddCourse}>Add Course</Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      {/* Edit Course Dialog */}
-      {selectedCourse && (
-        <Dialog open={isEditDialogOpen} onOpenChange={setIsEditDialogOpen}>
-          <DialogContent className="sm:max-w-[425px]">
-            <DialogHeader>
-              <DialogTitle>Edit Course</DialogTitle>
-            </DialogHeader>
-            <div className="grid gap-4 py-4">
-              <div className="grid grid-cols-4 items-center gap-4">
-                <Label htmlFor="editCourseName" className="text-right">
-                  Name
-                </Label>
+      {showForm && (
+        <Card>
+          <CardHeader>
+            <CardTitle>{editingCourse ? "Edit Course" : "Add New Course"}</CardTitle>
+            <CardDescription>{editingCourse ? "Update course information" : "Create a new course"}</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <form onSubmit={handleSubmit} className="space-y-4">
+              <div>
+                <Label htmlFor="name">Course Name</Label>
                 <Input
-                  id="editCourseName"
-                  value={editCourseName}
-                  onChange={(e) => setEditCourseName(e.target.value)}
-                  className="col-span-3"
+                  id="name"
+                  value={formData.name}
+                  onChange={(e) => setFormData(prev => ({ ...prev, name: e.target.value }))}
+                  placeholder="Enter course name"
+                  required
                 />
               </div>
-              <div className="grid grid-cols-4 items-center gap-4">
-                <Label htmlFor="editCourseDepartment" className="text-right">
-                  Department
-                </Label>
-                <Select value={editCourseDepartmentId} onValueChange={setEditCourseDepartmentId}>
-                  <SelectTrigger className="col-span-3">
-                    <SelectValue placeholder="Select a department" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {departments.map((department) => (
-                      <SelectItem key={department.id} value={department.id}>
-                        {department.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="grid grid-cols-4 items-center gap-4">
-                <Label htmlFor="editCourseTeacher" className="text-right">
-                  Teacher
-                </Label>
-                <Select value={editCourseTeacherId} onValueChange={setEditCourseTeacherId}>
-                  <SelectTrigger className="col-span-3">
-                    <SelectValue placeholder="Select a teacher" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {teachers.map((teacher) => (
-                      <SelectItem key={teacher.uid} value={teacher.uid}>
-                        {teacher.displayName}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-              <div className="grid grid-cols-4 items-center gap-4">
-                <Label htmlFor="editCourseStudents" className="text-right">
-                  Students
-                </Label>
-                {/* This Select component does not support multiple selection directly.
-                    For multiple selection, you would typically use a multi-select component
-                    or a custom implementation with checkboxes.
-                    For now, it will only allow selecting one student. */}
-                <Select
-                  value={editCourseStudents[0] || ""}
-                  onValueChange={(value) => setEditCourseStudents(value ? [value] : [])}
+
+              <div>
+                <Label htmlFor="department">Department</Label>
+                <select
+                  id="department"
+                  value={formData.departmentId}
+                  onChange={(e) => setFormData(prev => ({ ...prev, departmentId: e.target.value }))}
+                  className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+                  required
                 >
-                  <SelectTrigger className="col-span-3">
-                    <SelectValue placeholder="Select students" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {students.map((student) => (
-                      <SelectItem key={student.uid} value={student.uid}>
-                        {student.displayName}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                  <option value="">Select department</option>
+                  {departments.map(dept => (
+                    <option key={dept.id} value={dept.id}>{dept.name}</option>
+                  ))}
+                </select>
               </div>
-            </div>
-            <DialogFooter>
-              <Button variant="outline" onClick={() => setIsEditDialogOpen(false)}>
-                Cancel
-              </Button>
-              <Button onClick={handleSaveCourse}>Save changes</Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
+
+              <div>
+                <Label htmlFor="teacher">Teacher</Label>
+                <select
+                  id="teacher"
+                  value={formData.teacherId}
+                  onChange={(e) => setFormData(prev => ({ ...prev, teacherId: e.target.value }))}
+                  className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+                  required
+                >
+                  <option value="">Select teacher</option>
+                  {teachers.map(teacher => (
+                    <option key={teacher.uid} value={teacher.uid}>
+                      {teacher.displayName} ({teacher.email})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <Label htmlFor="semester">Semester</Label>
+                <select
+                  id="semester"
+                  value={formData.semester}
+                  onChange={(e) => setFormData(prev => ({ ...prev, semester: e.target.value as Semester }))}
+                  className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background file:border-0 file:bg-transparent file:text-sm file:font-medium placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+                  required
+                >
+                  <option value="First Semester">First Semester</option>
+                  <option value="Second Semester">Second Semester</option>
+                </select>
+              </div>
+
+              <div>
+                <Label>Students</Label>
+                <div className="mt-2 space-y-2 max-h-40 overflow-y-auto border rounded-md p-2">
+                  {students.map(student => (
+                    <div key={student.uid} className="flex items-center space-x-2">
+                      <Checkbox
+                        id={student.uid}
+                        checked={formData.students.includes(student.uid)}
+                        onCheckedChange={() => toggleStudent(student.uid)}
+                      />
+                      <Label htmlFor={student.uid} className="text-sm">
+                        {student.displayName} ({student.email})
+                      </Label>
+                    </div>
+                  ))}
+                </div>
+                <p className="text-sm text-gray-500 mt-1">Selected: {formData.students.length} students</p>
+              </div>
+
+              <div className="flex space-x-2">
+                <Button type="submit" disabled={loading}>
+                  {loading ? "Saving..." : (editingCourse ? "Update Course" : "Create Course")}
+                </Button>
+                <Button type="button" variant="outline" onClick={() => {
+                  setShowForm(false)
+                  setEditingCourse(null)
+                  setFormData({ name: "", departmentId: "", teacherId: "", students: [], semester: "First Semester" })
+                }}>Cancel</Button>
+              </div>
+            </form>
+          </CardContent>
+        </Card>
       )}
+
+      <div className="grid gap-4">
+        {courses.map(course => (
+          <Card key={course.id}>
+            <CardHeader>
+              <div className="flex justify-between items-start">
+                <div>
+                  <CardTitle>{course.name}</CardTitle>
+                  <CardDescription>
+                    Department: {getDepartmentName(course.departmentId)} | Semester: {course.semester}
+                  </CardDescription>
+                </div>
+                <div className="flex space-x-2">
+                  <Button variant="outline" size="sm" onClick={() => handleEdit(course)}>Edit</Button>
+                  <Button variant="destructive" size="sm" onClick={() => handleDelete(course.id)}>Delete</Button>
+                </div>
+              </div>
+            </CardHeader>
+            <CardContent>
+              <div className="space-y-2">
+                <div><strong>Teacher:</strong> {getTeacherEmail(course.teacherId)}</div>
+                <div>
+                  <strong>Students ({course.students.length}):</strong>
+                  <div className="mt-1 flex flex-wrap gap-1">
+                    {getStudentNames(course.students).map((name, index) => (
+                      <Badge key={index} variant="secondary">{name}</Badge>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+        ))}
+      </div>
     </div>
   )
 }

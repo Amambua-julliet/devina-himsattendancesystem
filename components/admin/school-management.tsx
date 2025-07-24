@@ -1,26 +1,31 @@
 "use client"
-import { useState, useEffect } from "react"
-import type { School } from "@/types/user"
+
+import { useEffect, useState } from "react"
 import { addSchool, getAllSchools, updateSchool, deleteSchool } from "@/lib/firebase-firestore"
+import type { School } from "@/types/user"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
-import { Label } from "@/components/ui/label"
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog"
 import { useToast } from "@/hooks/use-toast"
-import { PlusCircle, Trash2, Edit } from "lucide-react"
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter } from "@/components/ui/dialog"
+import { Label } from "@/components/ui/label"
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog"
 
-export function SchoolManagement() {
+export default function SchoolManagement() {
   const [schools, setSchools] = useState<School[]>([])
   const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
-  const [isAddDialogOpen, setIsAddDialogOpen] = useState(false)
-  const [isEditDialogOpen, setIsEditDialogOpen] = useState(false)
   const [newSchoolName, setNewSchoolName] = useState("")
-  const [newSchoolAddress, setNewSchoolAddress] = useState("")
-  const [selectedSchool, setSelectedSchool] = useState<School | null>(null)
-  const [editSchoolName, setEditSchoolName] = useState("")
-  const [editSchoolAddress, setEditSchoolAddress] = useState("")
+  const [editingSchool, setEditingSchool] = useState<School | null>(null)
   const { toast } = useToast()
 
   useEffect(() => {
@@ -29,15 +34,13 @@ export function SchoolManagement() {
 
   const fetchSchools = async () => {
     setLoading(true)
-    setError(null)
     try {
-      const fetchedSchools = await getAllSchools()
-      setSchools(fetchedSchools)
-    } catch (err: any) {
-      setError(err.message || "Failed to fetch schools.")
+      const schoolList = await getAllSchools()
+      setSchools(schoolList)
+    } catch (error: any) {
       toast({
         title: "Error",
-        description: err.message || "Failed to fetch schools.",
+        description: `Failed to fetch schools: ${error.message}`,
         variant: "destructive",
       })
     } finally {
@@ -46,86 +49,73 @@ export function SchoolManagement() {
   }
 
   const handleAddSchool = async () => {
-    if (!newSchoolName || !newSchoolAddress) {
+    if (!newSchoolName) {
       toast({
         title: "Error",
-        description: "School name and address cannot be empty.",
+        description: "School name cannot be empty.",
         variant: "destructive",
       })
       return
     }
     try {
-      await addSchool(newSchoolName, newSchoolAddress)
+      await addSchool(newSchoolName) // Removed address
       toast({
         title: "Success",
         description: "School added successfully.",
       })
-      setIsAddDialogOpen(false)
       setNewSchoolName("")
-      setNewSchoolAddress("")
       fetchSchools()
-    } catch (err: any) {
+    } catch (error: any) {
       toast({
         title: "Error",
-        description: err.message || "Failed to add school.",
+        description: `Failed to add school: ${error.message}`,
         variant: "destructive",
       })
     }
   }
 
-  const handleEditClick = (school: School) => {
-    setSelectedSchool(school)
-    setEditSchoolName(school.name)
-    setEditSchoolAddress(school.address)
-    setIsEditDialogOpen(true)
-  }
-
-  const handleSaveSchool = async () => {
-    if (!selectedSchool || !editSchoolName || !editSchoolAddress) {
+  const handleUpdateSchool = async () => {
+    if (!editingSchool || !editingSchool.name) {
       toast({
         title: "Error",
-        description: "School name and address cannot be empty.",
+        description: "School name cannot be empty.",
         variant: "destructive",
       })
       return
     }
     try {
-      await updateSchool(selectedSchool.id, { name: editSchoolName, address: editSchoolAddress })
+      await updateSchool(editingSchool.id, {
+        name: editingSchool.name,
+      }) // Removed address
       toast({
         title: "Success",
         description: "School updated successfully.",
       })
-      setIsEditDialogOpen(false)
+      setEditingSchool(null)
       fetchSchools()
-    } catch (err: any) {
+    } catch (error: any) {
       toast({
         title: "Error",
-        description: err.message || "Failed to update school.",
+        description: `Failed to update school: ${error.message}`,
         variant: "destructive",
       })
     }
   }
 
   const handleDeleteSchool = async (id: string) => {
-    if (
-      window.confirm(
-        "Are you sure you want to delete this school? This will also affect associated departments and courses.",
-      )
-    ) {
-      try {
-        await deleteSchool(id)
-        toast({
-          title: "Success",
-          description: "School deleted successfully.",
-        })
-        fetchSchools()
-      } catch (err: any) {
-        toast({
-          title: "Error",
-          description: err.message || "Failed to delete school.",
-          variant: "destructive",
-        })
-      }
+    try {
+      await deleteSchool(id)
+      toast({
+        title: "Success",
+        description: "School deleted successfully.",
+      })
+      fetchSchools()
+    } catch (error: any) {
+      toast({
+        title: "Error",
+        description: `Failed to delete school: ${error.message}`,
+        variant: "destructive",
+      })
     }
   }
 
@@ -133,51 +123,15 @@ export function SchoolManagement() {
     return <div className="text-center py-8">Loading schools...</div>
   }
 
-  if (error) {
-    return <div className="text-center py-8 text-red-500">Error: {error}</div>
-  }
-
   return (
-    <div className="container mx-auto py-8">
-      <div className="flex justify-between items-center mb-6">
-        <h1 className="text-2xl font-bold">School Management</h1>
-        <Button onClick={() => setIsAddDialogOpen(true)}>
-          <PlusCircle className="mr-2 h-4 w-4" /> Add School
-        </Button>
-      </div>
-      <div className="rounded-md border">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Name</TableHead>
-              <TableHead>Address</TableHead>
-              <TableHead>Actions</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {schools.map((school) => (
-              <TableRow key={school.id}>
-                <TableCell>{school.name}</TableCell>
-                <TableCell>{school.address}</TableCell>
-                <TableCell className="flex gap-2">
-                  <Button variant="outline" size="sm" onClick={() => handleEditClick(school)}>
-                    <Edit className="h-4 w-4" />
-                    <span className="sr-only">Edit</span>
-                  </Button>
-                  <Button variant="destructive" size="sm" onClick={() => handleDeleteSchool(school.id)}>
-                    <Trash2 className="h-4 w-4" />
-                    <span className="sr-only">Delete</span>
-                  </Button>
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </div>
+    <div className="p-4">
+      <h2 className="text-2xl font-bold mb-4">School Management</h2>
 
-      {/* Add School Dialog */}
-      <Dialog open={isAddDialogOpen} onOpenChange={setIsAddDialogOpen}>
-        <DialogContent className="sm:max-w-[425px]">
+      <Dialog>
+        <DialogTrigger asChild>
+          <Button className="mb-4">Add New School</Button>
+        </DialogTrigger>
+        <DialogContent>
           <DialogHeader>
             <DialogTitle>Add New School</DialogTitle>
           </DialogHeader>
@@ -193,67 +147,90 @@ export function SchoolManagement() {
                 className="col-span-3"
               />
             </div>
-            <div className="grid grid-cols-4 items-center gap-4">
-              <Label htmlFor="newSchoolAddress" className="text-right">
-                Address
-              </Label>
-              <Input
-                id="newSchoolAddress"
-                value={newSchoolAddress}
-                onChange={(e) => setNewSchoolAddress(e.target.value)}
-                className="col-span-3"
-              />
-            </div>
+            {/* Removed Address Field */}
           </div>
           <DialogFooter>
-            <Button variant="outline" onClick={() => setIsAddDialogOpen(false)}>
-              Cancel
-            </Button>
             <Button onClick={handleAddSchool}>Add School</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
 
-      {/* Edit School Dialog */}
-      {selectedSchool && (
-        <Dialog open={isEditDialogOpen} onOpenChange={setIsEditDialogOpen}>
-          <DialogContent className="sm:max-w-[425px]">
-            <DialogHeader>
-              <DialogTitle>Edit School</DialogTitle>
-            </DialogHeader>
-            <div className="grid gap-4 py-4">
-              <div className="grid grid-cols-4 items-center gap-4">
-                <Label htmlFor="editSchoolName" className="text-right">
-                  Name
-                </Label>
-                <Input
-                  id="editSchoolName"
-                  value={editSchoolName}
-                  onChange={(e) => setEditSchoolName(e.target.value)}
-                  className="col-span-3"
-                />
-              </div>
-              <div className="grid grid-cols-4 items-center gap-4">
-                <Label htmlFor="editSchoolAddress" className="text-right">
-                  Address
-                </Label>
-                <Input
-                  id="editSchoolAddress"
-                  value={editSchoolAddress}
-                  onChange={(e) => setEditSchoolAddress(e.target.value)}
-                  className="col-span-3"
-                />
-              </div>
-            </div>
-            <DialogFooter>
-              <Button variant="outline" onClick={() => setIsEditDialogOpen(false)}>
-                Cancel
-              </Button>
-              <Button onClick={handleSaveSchool}>Save changes</Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
-      )}
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead>Name</TableHead>
+            <TableHead>Created At</TableHead>
+            <TableHead>Actions</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {schools.map((school) => (
+            <TableRow key={school.id}>
+              <TableCell>{school.name}</TableCell>
+              <TableCell>{school.createdAt.toLocaleDateString()}</TableCell>
+              <TableCell>
+                <Dialog>
+                  <DialogTrigger asChild>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="mr-2 bg-transparent"
+                      onClick={() => setEditingSchool(school)}
+                    >
+                      Edit
+                    </Button>
+                  </DialogTrigger>
+                  <DialogContent>
+                    <DialogHeader>
+                      <DialogTitle>Edit School</DialogTitle>
+                    </DialogHeader>
+                    <div className="grid gap-4 py-4">
+                      <div className="grid grid-cols-4 items-center gap-4">
+                        <Label htmlFor="editSchoolName" className="text-right">
+                          Name
+                        </Label>
+                        <Input
+                          id="editSchoolName"
+                          value={editingSchool?.name || ""}
+                          onChange={(e) =>
+                            setEditingSchool((prev) => (prev ? { ...prev, name: e.target.value } : null))
+                          }
+                          className="col-span-3"
+                        />
+                      </div>
+                      {/* Removed Address Field */}
+                    </div>
+                    <DialogFooter>
+                      <Button onClick={handleUpdateSchool}>Save Changes</Button>
+                    </DialogFooter>
+                  </DialogContent>
+                </Dialog>
+
+                <AlertDialog>
+                  <AlertDialogTrigger asChild>
+                    <Button variant="destructive" size="sm">
+                      Delete
+                    </Button>
+                  </AlertDialogTrigger>
+                  <AlertDialogContent>
+                    <AlertDialogHeader>
+                      <AlertDialogTitle>Are you absolutely sure?</AlertDialogTitle>
+                      <AlertDialogDescription>
+                        This action cannot be undone. This will permanently delete the school and all associated
+                        departments and courses.
+                      </AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                      <AlertDialogCancel>Cancel</AlertDialogCancel>
+                      <AlertDialogAction onClick={() => handleDeleteSchool(school.id)}>Delete</AlertDialogAction>
+                    </AlertDialogFooter>
+                  </AlertDialogContent>
+                </AlertDialog>
+              </TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
     </div>
   )
 }

@@ -13,11 +13,36 @@ import {
   setDoc,
 } from "firebase/firestore"
 import { db } from "./firebase-config"
-import type { UserProfile, School, Department, Course, AttendanceRecord } from "@/types/user"
+import type { UserProfile, School, Department, Course, AttendanceRecord, Semester } from "@/types/user"
 
 // Utility to convert Firestore Timestamp to JavaScript Date
-export function formatTimestampToDate(timestamp: Timestamp): Date {
-  return timestamp.toDate()
+export function formatTimestampToDate(timestamp: any): Date {
+  if (!timestamp) {
+    return new Date()
+  }
+  
+  // Handle serverTimestamp() which returns a special object before being written
+  if (timestamp && typeof timestamp === 'object' && timestamp.toDate) {
+    return timestamp.toDate()
+  }
+  
+  // Handle Timestamp objects
+  if (timestamp instanceof Timestamp) {
+    return timestamp.toDate()
+  }
+  
+  // Handle Date objects
+  if (timestamp instanceof Date) {
+    return timestamp
+  }
+  
+  // Handle timestamp strings or numbers
+  if (typeof timestamp === 'string' || typeof timestamp === 'number') {
+    return new Date(timestamp)
+  }
+  
+  // Fallback
+  return new Date()
 }
 
 // --- User Profile Management ---
@@ -26,17 +51,22 @@ export async function createUserProfile(
   data: Omit<UserProfile, "uid" | "createdAt" | "updatedAt">,
 ): Promise<UserProfile> {
   const userRef = doc(db, "users", uid)
-  const newProfile: UserProfile = {
+  const now = new Date()
+  const newProfile = {
     uid,
     ...data,
-    createdAt: serverTimestamp() as any,
-    updatedAt: serverTimestamp() as any,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
   }
   await setDoc(userRef, newProfile)
+  
+  // Return with current time as fallback for timestamps
   return {
     ...newProfile,
-    createdAt: formatTimestampToDate(newProfile.createdAt as any),
-    updatedAt: formatTimestampToDate(newProfile.updatedAt as any),
+    uid,
+    ...data,
+    createdAt: now,
+    updatedAt: now,
   } as UserProfile
 }
 
@@ -79,6 +109,7 @@ export async function getAllUsers(): Promise<UserProfile[]> {
       updatedAt: Timestamp
     }
     return {
+      id: doc.id,
       ...data,
       createdAt: formatTimestampToDate(data.createdAt),
       updatedAt: formatTimestampToDate(data.updatedAt),
@@ -88,20 +119,20 @@ export async function getAllUsers(): Promise<UserProfile[]> {
 }
 
 // --- School Management ---
-export async function addSchool(name: string, address: string): Promise<School> {
+// Removed address parameter
+export async function addSchool(name: string): Promise<School> {
   const schoolsCol = collection(db, "schools")
   const newSchool: Omit<School, "id"> = {
     name,
-    address,
     createdAt: serverTimestamp() as any,
     updatedAt: serverTimestamp() as any,
   }
   const docRef = await addDoc(schoolsCol, newSchool)
   return {
-    id: docRef.id,
     ...newSchool,
     createdAt: formatTimestampToDate(newSchool.createdAt as any),
     updatedAt: formatTimestampToDate(newSchool.updatedAt as any),
+    id: docRef.id,
   } as School
 }
 
@@ -114,8 +145,8 @@ export async function getSchoolById(id: string): Promise<School | null> {
       updatedAt: Timestamp
     }
     return {
-      id: docSnap.id,
       ...data,
+      id: docSnap.id,
       createdAt: formatTimestampToDate(data.createdAt),
       updatedAt: formatTimestampToDate(data.updatedAt),
     } as School
@@ -123,7 +154,11 @@ export async function getSchoolById(id: string): Promise<School | null> {
   return null
 }
 
-export async function updateSchool(id: string, data: Partial<Omit<School, "id" | "createdAt">>): Promise<void> {
+// Updated data type to exclude address if it's not being updated
+export async function updateSchool(
+  id: string,
+  data: Partial<Omit<School, "id" | "createdAt" | "address">>,
+): Promise<void> {
   const schoolRef = doc(db, "schools", id)
   await updateDoc(schoolRef, { ...data, updatedAt: serverTimestamp() })
 }
@@ -142,13 +177,19 @@ export async function getAllSchools(): Promise<School[]> {
       updatedAt: Timestamp
     }
     return {
-      id: doc.id,
       ...data,
       createdAt: formatTimestampToDate(data.createdAt),
       updatedAt: formatTimestampToDate(data.updatedAt),
+      id: doc.id,
     } as School
   })
   return schoolList
+}
+
+// Helper function to get school name by ID (used in CourseManagement)
+export async function getSchoolName(schoolId: string): Promise<string> {
+  const school = await getSchoolById(schoolId)
+  return school?.name || "Unknown School"
 }
 
 // --- Department Management ---
@@ -162,10 +203,10 @@ export async function addDepartment(name: string, schoolId: string): Promise<Dep
   }
   const docRef = await addDoc(departmentsCol, newDepartment)
   return {
-    id: docRef.id,
     ...newDepartment,
     createdAt: formatTimestampToDate(newDepartment.createdAt as any),
     updatedAt: formatTimestampToDate(newDepartment.updatedAt as any),
+    id: docRef.id,
   } as Department
 }
 
@@ -178,8 +219,8 @@ export async function getDepartmentById(id: string): Promise<Department | null> 
       updatedAt: Timestamp
     }
     return {
-      id: docSnap.id,
       ...data,
+      id: docSnap.id,
       createdAt: formatTimestampToDate(data.createdAt),
       updatedAt: formatTimestampToDate(data.updatedAt),
     } as Department
@@ -206,8 +247,8 @@ export async function getDepartmentsBySchool(schoolId: string): Promise<Departme
       updatedAt: Timestamp
     }
     return {
-      id: doc.id,
       ...data,
+      id: doc.id,
       createdAt: formatTimestampToDate(data.createdAt),
       updatedAt: formatTimestampToDate(data.updatedAt),
     } as Department
@@ -224,10 +265,10 @@ export async function getAllDepartments(): Promise<Department[]> {
       updatedAt: Timestamp
     }
     return {
-      id: doc.id,
       ...data,
       createdAt: formatTimestampToDate(data.createdAt),
       updatedAt: formatTimestampToDate(data.updatedAt),
+      id: doc.id,
     } as Department
   })
   return departmentList
@@ -239,6 +280,7 @@ export async function addCourse(
   departmentId: string,
   teacherId: string,
   students: string[] = [],
+  semester: Semester, // Added semester parameter
 ): Promise<Course> {
   const coursesCol = collection(db, "courses")
   const newCourse: Omit<Course, "id"> = {
@@ -246,15 +288,16 @@ export async function addCourse(
     departmentId,
     teacherId,
     students,
+    semester, // Added semester
     createdAt: serverTimestamp() as any,
     updatedAt: serverTimestamp() as any,
   }
   const docRef = await addDoc(coursesCol, newCourse)
   return {
-    id: docRef.id,
     ...newCourse,
     createdAt: formatTimestampToDate(newCourse.createdAt as any),
     updatedAt: formatTimestampToDate(newCourse.updatedAt as any),
+    id: docRef.id,
   } as Course
 }
 
@@ -267,8 +310,8 @@ export async function getCourseById(id: string): Promise<Course | null> {
       updatedAt: Timestamp
     }
     return {
-      id: docSnap.id,
       ...data,
+      id: docSnap.id,
       createdAt: formatTimestampToDate(data.createdAt),
       updatedAt: formatTimestampToDate(data.updatedAt),
     } as Course
@@ -295,8 +338,8 @@ export async function getCoursesByDepartment(departmentId: string): Promise<Cour
       updatedAt: Timestamp
     }
     return {
-      id: doc.id,
       ...data,
+      id: doc.id,
       createdAt: formatTimestampToDate(data.createdAt),
       updatedAt: formatTimestampToDate(data.updatedAt),
     } as Course
@@ -313,8 +356,8 @@ export async function getCoursesByTeacher(teacherId: string): Promise<Course[]> 
       updatedAt: Timestamp
     }
     return {
-      id: doc.id,
       ...data,
+      id: doc.id,
       createdAt: formatTimestampToDate(data.createdAt),
       updatedAt: formatTimestampToDate(data.updatedAt),
     } as Course
@@ -331,8 +374,8 @@ export async function getAllCourses(): Promise<Course[]> {
       updatedAt: Timestamp
     }
     return {
-      id: doc.id,
       ...data,
+      id: doc.id,
       createdAt: formatTimestampToDate(data.createdAt),
       updatedAt: formatTimestampToDate(data.updatedAt),
     } as Course
@@ -349,21 +392,27 @@ export async function addAttendanceRecord(
   recordedBy: string,
 ): Promise<AttendanceRecord> {
   const attendanceCol = collection(db, "attendance")
-  const newRecord: Omit<AttendanceRecord, "id"> = {
+
+  const newRecord = {
     studentId,
     courseId,
-    date: Timestamp.fromDate(date),
+    date, // ✅ keep as Date
     status,
     recordedBy,
-    createdAt: serverTimestamp() as any,
-    updatedAt: serverTimestamp() as any,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
   }
-  const docRef = await addDoc(attendanceCol, newRecord)
+
+  const docRef = await addDoc(attendanceCol, {
+    ...newRecord,
+    date: Timestamp.fromDate(date), // ✅ send Timestamp to Firestore
+  })
+
   return {
     id: docRef.id,
     ...newRecord,
-    createdAt: formatTimestampToDate(newRecord.createdAt as any),
-    updatedAt: formatTimestampToDate(newRecord.updatedAt as any),
+    createdAt: formatTimestampToDate(newRecord.createdAt as Timestamp),
+    updatedAt: formatTimestampToDate(newRecord.updatedAt as Timestamp),
   } as AttendanceRecord
 }
 
@@ -377,8 +426,8 @@ export async function getAttendanceRecordsByCourse(courseId: string): Promise<At
       date: Timestamp
     }
     return {
-      id: doc.id,
       ...data,
+      id: doc.id,
       date: formatTimestampToDate(data.date),
       createdAt: formatTimestampToDate(data.createdAt),
       updatedAt: formatTimestampToDate(data.updatedAt),
@@ -397,8 +446,28 @@ export async function getAttendanceRecordsByStudent(studentId: string): Promise<
       date: Timestamp
     }
     return {
-      id: doc.id,
       ...data,
+      id: doc.id,
+      date: formatTimestampToDate(data.date),
+      createdAt: formatTimestampToDate(data.createdAt),
+      updatedAt: formatTimestampToDate(data.updatedAt),
+    } as AttendanceRecord
+  })
+  return records
+}
+
+export async function getAllAttendanceRecords(): Promise<AttendanceRecord[]> {
+  const attendanceCol = collection(db, "attendance")
+  const querySnapshot = await getDocs(attendanceCol)
+  const records = querySnapshot.docs.map((doc) => {
+    const data = doc.data() as Omit<AttendanceRecord, "createdAt" | "updatedAt" | "date"> & {
+      createdAt: Timestamp
+      updatedAt: Timestamp
+      date: Timestamp
+    }
+    return {
+      ...data,
+      id: doc.id,
       date: formatTimestampToDate(data.date),
       createdAt: formatTimestampToDate(data.createdAt),
       updatedAt: formatTimestampToDate(data.updatedAt),

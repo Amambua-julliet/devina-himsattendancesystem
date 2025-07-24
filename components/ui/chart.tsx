@@ -1,6 +1,6 @@
 "use client"
 
-import type * as React from "react"
+import * as React from "react"
 import {
   CartesianGrid,
   Line,
@@ -9,6 +9,9 @@ import {
   BarChart,
   Area,
   AreaChart,
+  PieChart,
+  Pie,
+  Cell,
   ResponsiveContainer,
   XAxis,
   YAxis,
@@ -16,20 +19,17 @@ import {
   Legend,
 } from "recharts"
 
-import {
-  ChartConfig,
-  ChartContainer,
-  ChartLegend,
-  ChartLegendContent,
-  ChartTooltip,
-  ChartTooltipContent,
-} from "@/components/ui/chart"
+// Flexible ChartConfig type
+export type ChartConfig = Record<
+  string,
+  {
+    label: string
+    color?: string
+  }
+>
 
-// This is a placeholder for the actual chart components.
-// You would typically import these from a charting library like Recharts.
-
-// Example ChartConfig (replace with your actual chart configurations)
-export const chartConfig = {
+// Optional default config
+export const chartConfig: ChartConfig = {
   desktop: {
     label: "Desktop",
     color: "hsl(var(--chart-1))",
@@ -38,85 +38,114 @@ export const chartConfig = {
     label: "Mobile",
     color: "hsl(var(--chart-2))",
   },
-} satisfies ChartConfig
+}
 
-// Example ChartContainer (replace with your actual chart container)
-export function ExampleChartContainer({ children }: { children: React.ReactNode }) {
+// Optional wrappers (for styling or extensions)
+export function ChartContainer({
+  config,
+  className,
+  children,
+}: {
+  config: ChartConfig
+  className?: string
+  children: React.ReactNode
+}) {
   return (
-    <ChartContainer config={chartConfig} className="min-h-[200px] w-full">
+    <div className={className} style={{ minHeight: 200, width: "100%" }}>
       {children}
-    </ChartContainer>
+    </div>
   )
 }
 
-// Example LineChart (replace with your actual LineChart component)
-export function ExampleLineChart({ data }: { data: any[] }) {
-  return (
-    <ResponsiveContainer width="100%" height={300}>
-      <LineChart data={data}>
+export function ChartLegendContent() {
+  return null
+}
+
+export function ChartTooltipContent() {
+  return null
+}
+
+// ✅ Main reusable Chart component
+export function Chart({
+  data,
+  chartConfig,
+  chartType = "bar",
+  height = 300,
+  showLegend = true,
+  showTooltip = true,
+}: {
+  data: any[]
+  chartConfig: ChartConfig
+  chartType?: "bar" | "line" | "area" | "pie"
+  height?: number
+  showLegend?: boolean
+  showTooltip?: boolean
+}) {
+  const keys = Object.keys(chartConfig)
+
+  // Handle Pie chart separately
+  if (chartType === "pie") {
+    const nameKey = Object.keys(data[0]).find((k) => k !== "count") || "name"
+
+    return (
+      <ResponsiveContainer width="100%" height={height}>
+        <PieChart>
+          <Pie
+            data={data}
+            dataKey="count"
+            nameKey={nameKey}
+            cx="50%"
+            cy="50%"
+            outerRadius={100}
+            label
+          >
+            {data.map((entry, index) => (
+              <Cell
+                key={`cell-${index}`}
+                fill={entry.fill || chartConfig[entry[nameKey]]?.color || "#8884d8"}
+              />
+            ))}
+          </Pie>
+          {showTooltip && <Tooltip />}
+          {showLegend && <Legend />}
+        </PieChart>
+      </ResponsiveContainer>
+    )
+  }
+
+  // Other chart types: bar, line, area
+  const commonProps = {
+    data,
+    children: (
+      <>
         <CartesianGrid vertical={false} />
-        <XAxis dataKey="name" />
+        <XAxis dataKey={Object.keys(data[0])[0]} />
         <YAxis />
-        <Tooltip content={<ChartTooltipContent />} />
-        <Legend content={<ChartLegendContent />} />
-        <Line type="monotone" dataKey="desktop" stroke="hsl(var(--chart-1))" />
-        <Line type="monotone" dataKey="mobile" stroke="hsl(var(--chart-2))" />
-      </LineChart>
+        {showTooltip && <Tooltip content={<ChartTooltipContent />} />}
+        {showLegend && <Legend content={<ChartLegendContent />} />}
+        {keys.map((key) => {
+          const color = chartConfig[key]?.color || "#8884d8"
+          if (chartType === "bar") {
+            return <Bar key={key} dataKey={key} fill={color} />
+          }
+          if (chartType === "line") {
+            return <Line key={key} dataKey={key} stroke={color} />
+          }
+          if (chartType === "area") {
+            return <Area key={key} dataKey={key} stroke={color} fill={color} />
+          }
+          return null
+        })}
+      </>
+    ),
+  }
+
+  const ChartComponent =
+    chartType === "bar" ? BarChart : chartType === "line" ? LineChart : AreaChart
+
+  return (
+    <ResponsiveContainer width="100%" height={height}>
+      <ChartComponent {...commonProps}>{commonProps.children}</ChartComponent>
     </ResponsiveContainer>
   )
-}
-
-// Example BarChart (replace with your actual BarChart component)
-export function ExampleBarChart({ data }: { data: any[] }) {
-  return (
-    <ResponsiveContainer width="100%" height={300}>
-      <BarChart data={data}>
-        <CartesianGrid vertical={false} />
-        <XAxis dataKey="name" />
-        <YAxis />
-        <Tooltip content={<ChartTooltipContent />} />
-        <Legend content={<ChartLegendContent />} />
-        <Bar dataKey="desktop" fill="hsl(var(--chart-1))" />
-        <Bar dataKey="mobile" fill="hsl(var(--chart-2))" />
-      </BarChart>
-    </ResponsiveContainer>
-  )
-}
-
-// Example AreaChart (replace with your actual AreaChart component)
-export function ExampleAreaChart({ data }: { data: any[] }) {
-  return (
-    <ResponsiveContainer width="100%" height={300}>
-      <AreaChart data={data}>
-        <CartesianGrid vertical={false} />
-        <XAxis dataKey="name" />
-        <YAxis />
-        <Tooltip content={<ChartTooltipContent />} />
-        <Legend content={<ChartLegendContent />} />
-        <Area type="monotone" dataKey="desktop" stroke="hsl(var(--chart-1))" fill="hsl(var(--chart-1))" />
-        <Area type="monotone" dataKey="mobile" stroke="hsl(var(--chart-2))" fill="hsl(var(--chart-2))" />
-      </AreaChart>
-    </ResponsiveContainer>
-  )
-}
-
-export {
-  ChartConfig,
-  ChartContainer,
-  ChartLegend,
-  ChartLegendContent,
-  ChartTooltip,
-  ChartTooltipContent,
-  ResponsiveContainer,
-  LineChart,
-  BarChart,
-  AreaChart,
-  CartesianGrid,
-  XAxis,
-  YAxis,
-  Tooltip,
-  Legend,
-  Line,
-  Bar,
-  Area,
 }

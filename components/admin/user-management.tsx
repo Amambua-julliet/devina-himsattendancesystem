@@ -1,24 +1,31 @@
 "use client"
 
-import { useState, useEffect } from "react"
-import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "@/components/ui/table"
-import { Button } from "@/components/ui/button"
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog"
-import { Label } from "@/components/ui/label"
-import { Input } from "@/components/ui/input"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import type { UserProfile, UserRole } from "@/types/user"
+import { useEffect, useState } from "react"
 import { getAllUsers, updateUserProfile, deleteUserProfile } from "@/lib/firebase-firestore"
+import type { UserProfile, UserRole } from "@/types/user"
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
+import { Button } from "@/components/ui/button"
+import { Input } from "@/components/ui/input"
 import { useToast } from "@/hooks/use-toast"
-import { Trash2, Edit } from "lucide-react"
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, DialogFooter } from "@/components/ui/dialog"
+import { Label } from "@/components/ui/label"
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog"
 
-export function UserManagement() {
+export default function UserManagement() {
   const [users, setUsers] = useState<UserProfile[]>([])
   const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
-  const [isEditDialogOpen, setIsEditDialogOpen] = useState(false)
-  const [selectedUser, setSelectedUser] = useState<UserProfile | null>(null)
-  const [editRole, setEditRole] = useState<UserRole>("student")
+  const [editingUser, setEditingUser] = useState<UserProfile | null>(null)
   const { toast } = useToast()
 
   useEffect(() => {
@@ -27,15 +34,13 @@ export function UserManagement() {
 
   const fetchUsers = async () => {
     setLoading(true)
-    setError(null)
     try {
-      const fetchedUsers = await getAllUsers()
-      setUsers(fetchedUsers)
-    } catch (err: any) {
-      setError(err.message || "Failed to fetch users.")
+      const userList = await getAllUsers()
+      setUsers(userList)
+    } catch (error: any) {
       toast({
         title: "Error",
-        description: err.message || "Failed to fetch users.",
+        description: `Failed to fetch users: ${error.message}`,
         variant: "destructive",
       })
     } finally {
@@ -43,48 +48,50 @@ export function UserManagement() {
     }
   }
 
-  const handleEditClick = (user: UserProfile) => {
-    setSelectedUser(user)
-    setEditRole(user.role)
-    setIsEditDialogOpen(true)
-  }
-
-  const handleSaveUser = async () => {
-    if (!selectedUser) return
-
-    try {
-      await updateUserProfile(selectedUser.uid, { role: editRole })
-      toast({
-        title: "Success",
-        description: "User role updated successfully.",
-      })
-      setIsEditDialogOpen(false)
-      fetchUsers() // Re-fetch users to update the list
-    } catch (err: any) {
+  const handleUpdateUser = async () => {
+    if (!editingUser) {
       toast({
         title: "Error",
-        description: err.message || "Failed to update user role.",
+        description: "No user selected for editing.",
+        variant: "destructive",
+      })
+      return
+    }
+    try {
+      await updateUserProfile(editingUser.uid, {
+        displayName: editingUser.displayName,
+        role: editingUser.role,
+        matriculeNumber: editingUser.matriculeNumber,
+      })
+      toast({
+        title: "Success",
+        description: "User updated successfully.",
+      })
+      setEditingUser(null)
+      fetchUsers()
+    } catch (error: any) {
+      toast({
+        title: "Error",
+        description: `Failed to update user: ${error.message}`,
         variant: "destructive",
       })
     }
   }
 
   const handleDeleteUser = async (uid: string) => {
-    if (window.confirm("Are you sure you want to delete this user? This action cannot be undone.")) {
-      try {
-        await deleteUserProfile(uid)
-        toast({
-          title: "Success",
-          description: "User deleted successfully.",
-        })
-        fetchUsers() // Re-fetch users to update the list
-      } catch (err: any) {
-        toast({
-          title: "Error",
-          description: err.message || "Failed to delete user.",
-          variant: "destructive",
-        })
-      }
+    try {
+      await deleteUserProfile(uid)
+      toast({
+        title: "Success",
+        description: "User deleted successfully.",
+      })
+      fetchUsers()
+    } catch (error: any) {
+      toast({
+        title: "Error",
+        description: `Failed to delete user: ${error.message}`,
+        variant: "destructive",
+      })
     }
   }
 
@@ -92,91 +99,128 @@ export function UserManagement() {
     return <div className="text-center py-8">Loading users...</div>
   }
 
-  if (error) {
-    return <div className="text-center py-8 text-red-500">Error: {error}</div>
-  }
-
   return (
-    <div className="container mx-auto py-8">
-      <h1 className="text-2xl font-bold mb-6">User Management</h1>
-      <div className="rounded-md border">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Display Name</TableHead>
-              <TableHead>Email</TableHead>
-              <TableHead>Role</TableHead>
-              <TableHead>Actions</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {users.map((user) => (
-              <TableRow key={user.uid}>
-                <TableCell>{user.displayName}</TableCell>
-                <TableCell>{user.email}</TableCell>
-                <TableCell>{user.role}</TableCell>
-                <TableCell className="flex gap-2">
-                  <Button variant="outline" size="sm" onClick={() => handleEditClick(user)}>
-                    <Edit className="h-4 w-4" />
-                    <span className="sr-only">Edit</span>
-                  </Button>
-                  <Button variant="destructive" size="sm" onClick={() => handleDeleteUser(user.uid)}>
-                    <Trash2 className="h-4 w-4" />
-                    <span className="sr-only">Delete</span>
-                  </Button>
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      </div>
+    <div className="p-4">
+      <h2 className="text-2xl font-bold mb-4">User Management</h2>
 
-      {selectedUser && (
-        <Dialog open={isEditDialogOpen} onOpenChange={setIsEditDialogOpen}>
-          <DialogContent className="sm:max-w-[425px]">
-            <DialogHeader>
-              <DialogTitle>Edit User Role</DialogTitle>
-            </DialogHeader>
-            <div className="grid gap-4 py-4">
-              <div className="grid grid-cols-4 items-center gap-4">
-                <Label htmlFor="displayName" className="text-right">
-                  Name
-                </Label>
-                <Input id="displayName" defaultValue={selectedUser.displayName || ""} className="col-span-3" readOnly />
-              </div>
-              <div className="grid grid-cols-4 items-center gap-4">
-                <Label htmlFor="email" className="text-right">
-                  Email
-                </Label>
-                <Input id="email" defaultValue={selectedUser.email} className="col-span-3" readOnly />
-              </div>
-              <div className="grid grid-cols-4 items-center gap-4">
-                <Label htmlFor="role" className="text-right">
-                  Role
-                </Label>
-                <Select value={editRole} onValueChange={(value: UserRole) => setEditRole(value)}>
-                  <SelectTrigger className="col-span-3">
-                    <SelectValue placeholder="Select a role" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="student">Student</SelectItem>
-                    <SelectItem value="teacher">Teacher</SelectItem>
-                    <SelectItem value="attendance_monitor">Attendance Monitor</SelectItem>
-                    <SelectItem value="class_delegate">Class Delegate</SelectItem>
-                    <SelectItem value="admin">Admin</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-            <DialogFooter>
-              <Button variant="outline" onClick={() => setIsEditDialogOpen(false)}>
-                Cancel
-              </Button>
-              <Button onClick={handleSaveUser}>Save changes</Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
-      )}
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead>Display Name</TableHead>
+            <TableHead>Email</TableHead>
+            <TableHead>Role</TableHead>
+            <TableHead>Matricule No.</TableHead>
+            <TableHead>Created At</TableHead>
+            <TableHead>Actions</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {users.map((user) => (
+            <TableRow key={user.uid}>
+              <TableCell>{user.displayName}</TableCell>
+              <TableCell>{user.email}</TableCell>
+              <TableCell>{user.role}</TableCell>
+              <TableCell>{user.matriculeNumber || "N/A"}</TableCell>
+              <TableCell>{user.createdAt.toLocaleDateString()}</TableCell>
+              <TableCell>
+                <Dialog>
+                  <DialogTrigger asChild>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="mr-2 bg-transparent"
+                      onClick={() => setEditingUser(user)}
+                    >
+                      Edit
+                    </Button>
+                  </DialogTrigger>
+                  <DialogContent>
+                    <DialogHeader>
+                      <DialogTitle>Edit User</DialogTitle>
+                    </DialogHeader>
+                    <div className="grid gap-4 py-4">
+                      <div className="grid grid-cols-4 items-center gap-4">
+                        <Label htmlFor="editDisplayName" className="text-right">
+                          Display Name
+                        </Label>
+                        <Input
+                          id="editDisplayName"
+                          value={editingUser?.displayName || ""}
+                          onChange={(e) =>
+                            setEditingUser((prev) => (prev ? { ...prev, displayName: e.target.value } : null))
+                          }
+                          className="col-span-3"
+                        />
+                      </div>
+                      <div className="grid grid-cols-4 items-center gap-4">
+                        <Label htmlFor="editRole" className="text-right">
+                          Role
+                        </Label>
+                        <Select
+                          onValueChange={(value: string) =>
+                            setEditingUser((prev) => (prev ? { ...prev, role: value as UserRole } : null))
+                          }
+                          value={editingUser?.role || "student"}
+                        >
+                          <SelectTrigger className="col-span-3">
+                            <SelectValue placeholder="Select a role" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {["student", "teacher", "attendance_monitor", "class_delegate", "admin"].map((role) => (
+                              <SelectItem key={role} value={role}>
+                                {role.replace(/_/g, " ").replace(/\b\w/g, (char) => char.toUpperCase())}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                      {editingUser?.matriculeNumber && (
+                        <div className="grid grid-cols-4 items-center gap-4">
+                          <Label htmlFor="editMatriculeNumber" className="text-right">
+                            Matricule No.
+                          </Label>
+                          <Input
+                            id="editMatriculeNumber"
+                            value={editingUser?.matriculeNumber || ""}
+                            onChange={(e) =>
+                              setEditingUser((prev) => (prev ? { ...prev, matriculeNumber: e.target.value } : null))
+                            }
+                            className="col-span-3"
+                            disabled
+                          />
+                        </div>
+                      )}
+                    </div>
+                    <DialogFooter>
+                      <Button onClick={handleUpdateUser}>Save Changes</Button>
+                    </DialogFooter>
+                  </DialogContent>
+                </Dialog>
+
+                <AlertDialog>
+                  <AlertDialogTrigger asChild>
+                    <Button variant="destructive" size="sm">
+                      Delete
+                    </Button>
+                  </AlertDialogTrigger>
+                  <AlertDialogContent>
+                    <AlertDialogHeader>
+                      <AlertDialogTitle>Are you absolutely sure?</AlertDialogTitle>
+                      <AlertDialogDescription>
+                        This action cannot be undone. This will permanently delete the user.
+                      </AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                      <AlertDialogCancel>Cancel</AlertDialogCancel>
+                      <AlertDialogAction onClick={() => handleDeleteUser(user.uid)}>Delete</AlertDialogAction>
+                    </AlertDialogFooter>
+                  </AlertDialogContent>
+                </AlertDialog>
+              </TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
     </div>
   )
 }

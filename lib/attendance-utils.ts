@@ -1,33 +1,47 @@
-import type { Timestamp } from "firebase/firestore"
+import type { AttendanceRecord } from "@/types/user"
 
-export function formatTimestampToDate(timestamp: Timestamp): Date {
-  return timestamp.toDate()
+export interface AttendanceSummary {
+  present: number
+  absent: number
+  late: number
+  excused: number
+  total: number
 }
 
-export function formatDateToYYYYMMDD(date: Date): string {
-  const year = date.getFullYear()
-  const month = (date.getMonth() + 1).toString().padStart(2, "0")
-  const day = date.getDate().toString().padStart(2, "0")
-  return `${year}-${month}-${day}`
-}
-
-export function calculateAttendancePercentage(attendedClasses: number, totalClasses: number): number {
-  if (totalClasses === 0) {
-    return 0
+export function getAttendanceSummary(records: AttendanceRecord[]): AttendanceSummary {
+  const summary: AttendanceSummary = {
+    present: 0,
+    absent: 0,
+    late: 0,
+    excused: 0,
+    total: records.length,
   }
-  return (attendedClasses / totalClasses) * 100
+
+  records.forEach(record => {
+    switch (record.status) {
+      case 'present':
+        summary.present++
+        break
+      case 'absent':
+        summary.absent++
+        break
+      case 'late':
+        summary.late++
+        break
+      case 'excused':
+        summary.excused++
+        break
+    }
+  })
+
+  return summary
 }
 
-export function getDayOfWeek(date: Date): string {
-  const days = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
-  return days[date.getDay()]
+export function calculateAttendancePercentage(summary: AttendanceSummary): number {
+  if (summary.total === 0) return 0
+  return Math.round((summary.present / summary.total) * 100)
 }
 
-export function isToday(date: Date): boolean {
-  const today = new Date()
-  return (
-    date.getDate() === today.getDate() &&
-    date.getMonth() === today.getMonth() &&
-    date.getFullYear() === today.getFullYear()
-  )
+export function formatAttendanceStatus(status: string): string {
+  return status.charAt(0).toUpperCase() + status.slice(1)
 }

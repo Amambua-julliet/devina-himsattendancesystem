@@ -1,335 +1,312 @@
-"use client"
-
-import { cn } from "@/lib/utils"
-
-import { Label } from "@/components/ui/label"
-
 import { useState, useEffect } from "react"
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
-import { Table, TableHeader, TableRow, TableHead, TableBody, TableCell } from "@/components/ui/table"
-import { Button } from "@/components/ui/button"
-import { logoutUser, getCurrentUserProfile } from "@/lib/firebase-auth"
-import { useRouter } from "next/navigation"
-import { useToast } from "@/hooks/use-toast"
 import {
   getTeacherCourses,
   getStudentsInCourse,
-  recordStudentAttendance,
+  recordAttendance,
   getCourseAttendanceRecords,
-} from "@/lib/firebase-teacher"
-import type { AttendanceRecord, Course, UserProfile } from "@/types/user"
-import { formatDateToYYYYMMDD } from "@/lib/attendance-utils"
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
-import { Calendar } from "@/components/ui/calendar"
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
+} from "@/app/actions/teacher-actions"
+import type { Course, UserProfile } from "@/types/user"
+import { useAuth } from "@/hooks/use-auth"
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table"
+import { Button } from "@/components/ui/button"
+import { useToast } from "@/hooks/use-toast"
 import { format } from "date-fns"
 import { CalendarIcon } from "lucide-react"
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover"
+import { Calendar } from "@/components/ui/calendar"
+import { cn } from "@/lib/utils"
 
 export default function TeacherDashboard() {
-  const router = useRouter()
-  const { toast } = useToast()
-  const [activeTab, setActiveTab] = useState("record")
-  const [currentUser, setCurrentUser] = useState<UserProfile | null>(null)
-  const [teacherCourses, setTeacherCourses] = useState<Course[]>([])
-  const [selectedCourseId, setSelectedCourseId] = useState<string>("")
-  const [studentsInSelectedCourse, setStudentsInSelectedCourse] = useState<UserProfile[]>([])
-  const [attendanceRecords, setAttendanceRecords] = useState<AttendanceRecord[]>([])
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState<string | null>(null)
+  const { user, userProfile } = useAuth()
+  const [courses, setCourses] = useState<Course[]>([])
+  const [selectedCourse, setSelectedCourse] = useState<string | null>(null)
+  const [selectedCourseDetails, setSelectedCourseDetails] = useState<Course | null>(null)
+  const [students, setStudents] = useState<UserProfile[]>([])
   const [attendanceDate, setAttendanceDate] = useState<Date | undefined>(new Date())
+  const [attendanceStatuses, setAttendanceStatuses] = useState<
+    Record<string, "present" | "absent" | "late" | "excused">
+  >({})
+  const [loading, setLoading] = useState(true)
+  const { toast } = useToast()
 
   useEffect(() => {
-    const fetchUserAndCourses = async () => {
-      setLoading(true)
-      setError(null)
-      try {
-        const user = await getCurrentUserProfile()
-        if (user && user.role === "teacher") {
-          setCurrentUser(user)
-          const fetchedCourses = await getTeacherCourses(user.uid)
-          setTeacherCourses(fetchedCourses)
-          if (fetchedCourses.length > 0) {
-            setSelectedCourseId(fetchedCourses[0].id)
-          }
-        } else {
-          router.push("/login") // Redirect if not a teacher or not logged in
-        }
-      } catch (err: any) {
-        setError(err.message || "Failed to fetch user or courses.")
-        toast({
-          title: "Error",
-          description: err.message || "Failed to fetch user or courses.",
-          variant: "destructive",
-        })
-      } finally {
-        setLoading(false)
-      }
+    if (user?.uid) {
+      fetchCourses(user.uid)
     }
-    fetchUserAndCourses()
-  }, [router, toast])
+  }, [user])
 
   useEffect(() => {
-    const fetchCourseData = async () => {
-      if (selectedCourseId) {
-        setLoading(true)
-        try {
-          const fetchedStudents = await getStudentsInCourse(selectedCourseId)
-          setStudentsInSelectedCourse(fetchedStudents)
-          const fetchedRecords = await getCourseAttendanceRecords(selectedCourseId)
-          setAttendanceRecords(fetchedRecords)
-        } catch (err: any) {
-          setError(err.message || "Failed to fetch course data.")
-          toast({
-            title: "Error",
-            description: err.message || "Failed to fetch course data.",
-            variant: "destructive",
-          })
-        } finally {
-          setLoading(false)
-        }
-      }
+    if (selectedCourse) {
+      // Find the selected course details
+      const course = courses.find(c => c.id === selectedCourse)
+      setSelectedCourseDetails(course || null)
+      
+      // Fetch students for the selected course
+      fetchStudentsAndAttendance(selectedCourse, attendanceDate || new Date())
+    } else {
+      setStudents([])
+      setAttendanceStatuses({})
+      setSelectedCourseDetails(null)
     }
-    fetchCourseData()
-  }, [selectedCourseId, toast])
+  }, [selectedCourse, attendanceDate, courses])
 
-  const handleLogout = async () => {
+  const fetchCourses = async (teacherId: string) => {
+    setLoading(true)
     try {
-      await logoutUser()
-      toast({
-        title: "Logged Out",
-        description: "You have been successfully logged out.",
-      })
-      router.push("/login")
+      const courseList = await getTeacherCourses(teacherId)
+      setCourses(courseList)
     } catch (error: any) {
       toast({
-        title: "Logout Failed",
-        description: error.message || "An error occurred during logout.",
+        title: "Error",
+        description: `Failed to fetch courses: ${error.message}`,
         variant: "destructive",
       })
+    } finally {
+      setLoading(false)
     }
   }
 
-  const handleRecordAttendance = async (studentId: string, status: "present" | "absent" | "late" | "excused") => {
-    if (!currentUser || !selectedCourseId || !attendanceDate) {
+  const fetchStudentsAndAttendance = async (courseId: string, date: Date) => {
+    setLoading(true)
+    try {
+      const studentList = await getStudentsInCourse(courseId)
+      setStudents(studentList)
+
+      const records = await getCourseAttendanceRecords(courseId)
+      const dateString = format(date, "yyyy-MM-dd")
+      const currentDayRecords = records.filter(
+        (record) => format(record.date, "yyyy-MM-dd") === dateString
+      )
+
+      const initialStatuses: Record<string, "present" | "absent" | "late" | "excused"> = {}
+      studentList.forEach((student) => {
+        const record = currentDayRecords.find((rec) => rec.studentId === student.uid)
+        initialStatuses[student.uid] = record ? record.status : "absent"
+      })
+      setAttendanceStatuses(initialStatuses)
+    } catch (error: any) {
       toast({
         title: "Error",
-        description: "Please select a course and date.",
+        description: `Failed to fetch students or attendance: ${error.message}`,
+        variant: "destructive",
+      })
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  const handleAttendanceChange = (
+    studentId: string,
+    status: "present" | "absent" | "late" | "excused"
+  ) => {
+    setAttendanceStatuses((prev) => ({
+      ...prev,
+      [studentId]: status,
+    }))
+  }
+
+  const handleSubmitAttendance = async () => {
+    if (!selectedCourse || !attendanceDate || !user?.uid) {
+      toast({
+        title: "Error",
+        description: "Please select a course and date, and ensure you are logged in.",
         variant: "destructive",
       })
       return
     }
+
+    setLoading(true)
     try {
-      await recordStudentAttendance(studentId, selectedCourseId, attendanceDate, status, currentUser.uid)
+      for (const student of students) {
+        const status = attendanceStatuses[student.uid] || "absent"
+        await recordAttendance(student.uid, selectedCourse, attendanceDate, status, user.uid)
+      }
       toast({
         title: "Success",
-        description: `Attendance recorded for ${getStudentDisplayName(studentId)} as ${status}.`,
+        description: "Attendance recorded successfully.",
       })
-      // Re-fetch records to update the table
-      const updatedRecords = await getCourseAttendanceRecords(selectedCourseId)
-      setAttendanceRecords(updatedRecords)
-    } catch (err: any) {
+    } catch (error: any) {
       toast({
         title: "Error",
-        description: err.message || "Failed to record attendance.",
+        description: `Failed to record attendance: ${error.message}`,
         variant: "destructive",
       })
+    } finally {
+      setLoading(false)
     }
   }
 
-  const getStudentDisplayName = (uid: string) => {
-    const student = studentsInSelectedCourse.find((s) => s.uid === uid)
-    return student ? student.displayName : "Unknown Student"
-  }
-
-  const getAttendanceStatusForStudentOnDate = (studentId: string, date: Date) => {
-    const record = attendanceRecords.find(
-      (rec) => rec.studentId === studentId && formatDateToYYYYMMDD(rec.date) === formatDateToYYYYMMDD(date),
+  if (loading && !selectedCourse) {
+    return (
+      <div className="flex items-center justify-center min-h-[400px]">
+        <div className="text-center">
+          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-600 mx-auto mb-4"></div>
+          <h2 className="text-xl font-semibold text-gray-900 mb-2">Loading Dashboard</h2>
+          <p className="text-gray-600">Please wait while we fetch your data...</p>
+        </div>
+      </div>
     )
-    return record ? record.status : "N/A"
-  }
-
-  if (loading) {
-    return <div className="text-center py-8">Loading dashboard...</div>
-  }
-
-  if (error) {
-    return <div className="text-center py-8 text-red-500">Error: {error}</div>
   }
 
   return (
-    <div className="flex min-h-screen w-full flex-col">
-      <header className="sticky top-0 z-40 flex h-16 items-center gap-4 border-b bg-background px-4 md:px-6 justify-between">
-        <h1 className="text-xl font-semibold">Teacher Dashboard</h1>
-        <Button onClick={handleLogout} variant="outline">
-          Logout
-        </Button>
-      </header>
-      <main className="flex flex-1 flex-col gap-4 p-4 md:gap-8 md:p-10">
-        <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
-          <TabsList className="grid w-full grid-cols-2">
-            <TabsTrigger value="record">Record Attendance</TabsTrigger>
-            <TabsTrigger value="view">View Attendance</TabsTrigger>
-          </TabsList>
-          <TabsContent value="record" className="mt-4">
-            <Card>
-              <CardHeader>
-                <CardTitle>Record Student Attendance</CardTitle>
-                <CardDescription>Select a course and date to record attendance for your students.</CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div>
-                    <Label htmlFor="course-select">Select Course</Label>
-                    <Select value={selectedCourseId} onValueChange={setSelectedCourseId}>
-                      <SelectTrigger id="course-select">
-                        <SelectValue placeholder="Select a course" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {teacherCourses.map((course) => (
-                          <SelectItem key={course.id} value={course.id}>
-                            {course.name}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <div>
-                    <Label htmlFor="date-picker">Select Date</Label>
-                    <Popover>
-                      <PopoverTrigger asChild>
-                        <Button
-                          variant={"outline"}
-                          className={cn(
-                            "w-full justify-start text-left font-normal",
-                            !attendanceDate && "text-muted-foreground",
-                          )}
-                        >
-                          <CalendarIcon className="mr-2 h-4 w-4" />
-                          {attendanceDate ? format(attendanceDate, "PPP") : <span>Pick a date</span>}
-                        </Button>
-                      </PopoverTrigger>
-                      <PopoverContent className="w-auto p-0">
-                        <Calendar mode="single" selected={attendanceDate} onSelect={setAttendanceDate} initialFocus />
-                      </PopoverContent>
-                    </Popover>
-                  </div>
-                </div>
+    <div className="space-y-6">
+      <div className="flex items-center justify-between">
+        <h2 className="text-3xl font-bold text-gray-900">Teacher Dashboard</h2>
+        <div className="text-sm text-gray-600">
+          Welcome back, {userProfile?.displayName} ({userProfile?.email})
+        </div>
+      </div>
 
-                {selectedCourseId && attendanceDate && studentsInSelectedCourse.length > 0 ? (
-                  <div className="rounded-md border mt-4">
-                    <Table>
-                      <TableHeader>
-                        <TableRow>
-                          <TableHead>Student Name</TableHead>
-                          <TableHead>Current Status</TableHead>
-                          <TableHead>Actions</TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {studentsInSelectedCourse.map((student) => (
-                          <TableRow key={student.uid}>
-                            <TableCell>{student.displayName}</TableCell>
-                            <TableCell>{getAttendanceStatusForStudentOnDate(student.uid, attendanceDate)}</TableCell>
-                            <TableCell className="flex gap-2">
-                              <Button size="sm" onClick={() => handleRecordAttendance(student.uid, "present")}>
-                                Present
-                              </Button>
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                onClick={() => handleRecordAttendance(student.uid, "absent")}
-                              >
-                                Absent
-                              </Button>
-                              <Button
-                                size="sm"
-                                variant="secondary"
-                                onClick={() => handleRecordAttendance(student.uid, "late")}
-                              >
-                                Late
-                              </Button>
-                              <Button
-                                size="sm"
-                                variant="ghost"
-                                onClick={() => handleRecordAttendance(student.uid, "excused")}
-                              >
-                                Excused
-                              </Button>
-                            </TableCell>
-                          </TableRow>
-                        ))}
-                      </TableBody>
-                    </Table>
-                  </div>
-                ) : (
-                  <p className="text-center text-muted-foreground mt-4">
-                    {selectedCourseId
-                      ? "No students found in this course."
-                      : "Please select a course and date to record attendance."}
-                  </p>
-                )}
-              </CardContent>
-            </Card>
-          </TabsContent>
-          <TabsContent value="view" className="mt-4">
-            <Card>
-              <CardHeader>
-                <CardTitle>View Course Attendance</CardTitle>
-                <CardDescription>View attendance records for your selected course.</CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-4">
-                <div>
-                  <Label htmlFor="view-course-select">Select Course</Label>
-                  <Select value={selectedCourseId} onValueChange={setSelectedCourseId}>
-                    <SelectTrigger id="view-course-select">
-                      <SelectValue placeholder="Select a course" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {teacherCourses.map((course) => (
-                        <SelectItem key={course.id} value={course.id}>
-                          {course.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
+      {/* Summary Cards */}
+      <div className="grid gap-4 md:grid-cols-3 mb-6">
+        <div className="bg-white p-4 rounded-lg border shadow-sm">
+          <h3 className="text-sm font-medium text-gray-500">Total Courses</h3>
+          <p className="text-2xl font-bold text-gray-900">{courses.length}</p>
+        </div>
+        <div className="bg-white p-4 rounded-lg border shadow-sm">
+          <h3 className="text-sm font-medium text-gray-500">Total Students</h3>
+          <p className="text-2xl font-bold text-gray-900">
+            {courses.reduce((total, course) => total + (course.students?.length || 0), 0)}
+          </p>
+        </div>
+        <div className="bg-white p-4 rounded-lg border shadow-sm">
+          <h3 className="text-sm font-medium text-gray-500">Today's Date</h3>
+          <p className="text-2xl font-bold text-gray-900">{format(new Date(), "MMM dd")}</p>
+        </div>
+      </div>
 
-                {selectedCourseId && attendanceRecords.length > 0 ? (
-                  <div className="rounded-md border mt-4">
-                    <Table>
-                      <TableHeader>
-                        <TableRow>
-                          <TableHead>Student</TableHead>
-                          <TableHead>Date</TableHead>
-                          <TableHead>Status</TableHead>
-                          <TableHead>Recorded By</TableHead>
-                        </TableRow>
-                      </TableHeader>
-                      <TableBody>
-                        {attendanceRecords.map((record) => (
-                          <TableRow key={record.id}>
-                            <TableCell>{getStudentDisplayName(record.studentId)}</TableCell>
-                            <TableCell>{formatDateToYYYYMMDD(record.date)}</TableCell>
-                            <TableCell>{record.status}</TableCell>
-                            <TableCell>{getStudentDisplayName(record.recordedBy)}</TableCell>
-                          </TableRow>
-                        ))}
-                      </TableBody>
-                    </Table>
-                  </div>
-                ) : (
-                  <p className="text-center text-muted-foreground mt-4">
-                    {selectedCourseId
-                      ? "No attendance records found for this course."
-                      : "Please select a course to view attendance."}
-                  </p>
+      {/* Attendance Selection */}
+      <div className="grid gap-4 md:grid-cols-2">
+        <div className="space-y-2">
+          <label htmlFor="course-select" className="text-sm font-medium text-gray-700">
+            Select Course
+          </label>
+          <select
+            id="course-select"
+            className="w-full p-2 border rounded-md focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+            value={selectedCourse || ""}
+            onChange={(e) => setSelectedCourse(e.target.value)}
+          >
+            <option value="">Select a course</option>
+            {courses.map((course) => (
+              <option key={course.id} value={course.id}>
+                {course.name} - {course.departmentId} ({course.students?.length || 0} students)
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="space-y-2">
+          <label className="text-sm font-medium text-gray-700">Attendance Date</label>
+          <Popover>
+            <PopoverTrigger asChild>
+              <Button
+                variant={"outline"}
+                className={cn(
+                  "w-full justify-start text-left font-normal",
+                  !attendanceDate && "text-muted-foreground"
                 )}
-              </CardContent>
-            </Card>
-          </TabsContent>
-        </Tabs>
-      </main>
+              >
+                <CalendarIcon className="mr-2 h-4 w-4" />
+                {attendanceDate ? format(attendanceDate, "PPP") : <span>Pick a date</span>}
+              </Button>
+            </PopoverTrigger>
+            <PopoverContent className="w-auto p-0">
+              <Calendar
+                mode="single"
+                selected={attendanceDate}
+                onSelect={setAttendanceDate}
+                initialFocus
+              />
+            </PopoverContent>
+          </Popover>
+        </div>
+      </div>
+
+      {/* Course Details Section */}
+      {selectedCourseDetails && (
+        <div className="bg-white p-4 rounded-lg border shadow-sm">
+          <h3 className="text-lg font-semibold mb-2">Course Details</h3>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <p><span className="font-medium">Name:</span> {selectedCourseDetails.name}</p>
+              <p><span className="font-medium">Department:</span> {selectedCourseDetails.departmentId}</p>
+            </div>
+            <div>
+              <p><span className="font-medium">Semester:</span> {selectedCourseDetails.semester}</p>
+              <p><span className="font-medium">Students Enrolled:</span> {selectedCourseDetails.students?.length || 0}</p>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Attendance Table */}
+      {selectedCourse && students.length > 0 ? (
+        <div className="space-y-4">
+          <div className="flex items-center justify-between">
+            <h3 className="text-lg font-semibold text-gray-900">
+              Attendance for {selectedCourseDetails?.name}
+            </h3>
+            <Button onClick={handleSubmitAttendance} disabled={loading} className="btn-primary">
+              {loading ? "Recording..." : "Record Attendance"}
+            </Button>
+          </div>
+
+          <div className="rounded-lg border bg-white">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Student Name</TableHead>
+                  <TableHead>Email</TableHead>
+                  <TableHead>Status</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {students.map((student) => (
+                  <TableRow key={student.uid}>
+                    <TableCell className="font-medium">{student.displayName}</TableCell>
+                    <TableCell>{student.email}</TableCell>
+                    <TableCell>
+                      <select
+                        className="w-full p-2 border rounded-md focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                        value={attendanceStatuses[student.uid] || "absent"}
+                        onChange={(e) => 
+                          handleAttendanceChange(
+                            student.uid, 
+                            e.target.value as "present" | "absent" | "late" | "excused"
+                          )
+                        }
+                      >
+                        <option value="present">Present</option>
+                        <option value="absent">Absent</option>
+                        <option value="late">Late</option>
+                        <option value="excused">Excused</option>
+                      </select>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+        </div>
+      ) : selectedCourse ? (
+        <div className="text-center py-8">
+          <p className="text-gray-600">No students enrolled in this course.</p>
+        </div>
+      ) : (
+        <div className="text-center py-8">
+          <p className="text-gray-600">
+            Please select a course to view students and record attendance.
+          </p>
+        </div>
+      )}
     </div>
   )
 }

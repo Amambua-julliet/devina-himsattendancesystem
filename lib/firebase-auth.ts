@@ -7,44 +7,69 @@ import {
   updateProfile,
   type User as FirebaseAuthUser,
 } from "firebase/auth"
-import { doc, getDoc, setDoc, serverTimestamp } from "firebase/firestore"
+
+import {
+  doc,
+  getDoc,
+  setDoc,
+  serverTimestamp,
+  Timestamp,
+} from "firebase/firestore"
+
 import { auth, db } from "./firebase-config"
 import type { UserProfile, UserRole } from "@/types/user"
-import { formatTimestampToDate } from "./firebase-firestore"
+
+// Helper to generate a matricule number
+function generateMatriculeNumber(role: UserRole): string {
+  const prefix = role === "teacher" ? "T" : "S"
+  const date = new Date()
+  const year = date.getFullYear().toString()
+  const month = (date.getMonth() + 1).toString().padStart(2, "0")
+  const day = date.getDate().toString().padStart(2, "0")
+  const randomSuffix = Math.floor(1000 + Math.random() * 9000).toString()
+  return `${prefix}-${year}${month}${day}-${randomSuffix}`
+}
 
 // Register a new user
 export async function registerUser(
   email: string,
   password: string,
   displayName: string,
-  role: UserRole = "student", // Default role
+  role: UserRole = "student",
 ): Promise<UserProfile> {
   try {
     const userCredential = await createUserWithEmailAndPassword(auth, email, password)
     const user = userCredential.user
 
     if (user) {
-      // Update user profile in Firebase Auth
       await updateProfile(user, { displayName })
 
-      // Create user profile in Firestore
-      const userProfile: UserProfile = {
+      let matriculeNumber: string | undefined
+      if (role === "student" || role === "teacher") {
+        matriculeNumber = generateMatriculeNumber(role)
+      }
+
+      const userProfileData = {
         uid: user.uid,
         email: user.email!,
         displayName: displayName,
         photoURL: user.photoURL,
         role: role,
-        createdAt: serverTimestamp() as any, // Firestore Timestamp
-        updatedAt: serverTimestamp() as any, // Firestore Timestamp
+        ...(matriculeNumber && { matriculeNumber }),
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
       }
-      await setDoc(doc(db, "users", user.uid), userProfile)
 
+      await setDoc(doc(db, "users", user.uid), userProfileData)
+
+      // Return temporary local object with JS Date
       return {
-        ...userProfile,
-        createdAt: formatTimestampToDate(userProfile.createdAt as any),
-        updatedAt: formatTimestampToDate(userProfile.updatedAt as any),
+        ...userProfileData,
+        createdAt: new Date(),
+        updatedAt: new Date(),
       } as UserProfile
     }
+
     throw new Error("User creation failed.")
   } catch (error: any) {
     console.error("Error registering user:", error)
@@ -57,13 +82,13 @@ export async function loginUser(email: string, password: string): Promise<UserPr
   try {
     const userCredential = await signInWithEmailAndPassword(auth, email, password)
     const user = userCredential.user
+
     if (user) {
       const userProfile = await getUserProfile(user.uid)
-      if (!userProfile) {
-        throw new Error("User profile not found.")
-      }
+      if (!userProfile) throw new Error("User profile not found.")
       return userProfile
     }
+
     throw new Error("Login failed.")
   } catch (error: any) {
     console.error("Error logging in:", error)
@@ -87,10 +112,10 @@ export async function getCurrentUserProfile(): Promise<UserProfile | null> {
     const unsubscribe = onAuthStateChanged(auth, async (user) => {
       if (user) {
         const profile = await getUserProfile(user.uid)
-        unsubscribe() // Unsubscribe after getting the user
+        unsubscribe()
         resolve(profile)
       } else {
-        unsubscribe() // Unsubscribe if no user
+        unsubscribe()
         resolve(null)
       }
     })
@@ -104,17 +129,15 @@ export async function getUserProfile(uid: string): Promise<UserProfile | null> {
     const docSnap = await getDoc(docRef)
 
     if (docSnap.exists()) {
-      const data = docSnap.data() as Omit<UserProfile, "createdAt" | "updatedAt"> & {
-        createdAt: any
-        updatedAt: any
-      }
+      const data = docSnap.data()
 
       return {
         ...data,
-        createdAt: formatTimestampToDate(data.createdAt),
-        updatedAt: formatTimestampToDate(data.updatedAt),
+        createdAt: (data.createdAt as Timestamp).toDate(),
+        updatedAt: (data.updatedAt as Timestamp).toDate(),
       } as UserProfile
     }
+
     return null
   } catch (error) {
     console.error("Error fetching user profile:", error)
@@ -132,7 +155,7 @@ export async function resetPassword(email: string): Promise<void> {
   }
 }
 
-// Listen for auth state changes (client-side)
+// Listen for auth state changes
 export function onAuthChange(callback: (user: FirebaseAuthUser | null) => void) {
   return onAuthStateChanged(auth, callback)
 }
