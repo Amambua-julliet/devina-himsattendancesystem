@@ -2,7 +2,23 @@
 
 import { useState, useEffect } from "react"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import { Chart, type ChartConfig } from "@/components/ui/chart"
+import {
+  ChartContainer,
+  ChartTooltip,
+  ChartTooltipContent,
+  type ChartConfig,
+} from "@/components/ui/chart"
+import {
+  Bar,
+  BarChart,
+  PieChart,
+  Pie,
+  Cell,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  ResponsiveContainer,
+} from "recharts"
 import { getAllUsers, getAllSchools, getAllDepartments, getAllCourses, getAllAttendanceRecords } from "@/lib/firebase-firestore"
 import type { UserProfile, School, Department, Course, AttendanceRecord } from "@/types/user"
 import { Loader2, Users, Building, BookOpen, GraduationCap, Calendar } from "lucide-react"
@@ -201,14 +217,27 @@ export default function AdminCharts() {
           </CardHeader>
           <CardContent>
             {userRoleChartData.length > 0 ? (
-              <Chart
-                data={userRoleChartData}
-                chartConfig={userRoleChartConfig}
-                chartType="pie"
-                height={300}
-                showLegend
-                showTooltip
-              />
+              <ChartContainer config={userRoleChartConfig} className="h-[300px]">
+                <ResponsiveContainer width="100%" height="100%">
+                  <PieChart>
+                    <Pie
+                      data={userRoleChartData}
+                      cx="50%"
+                      cy="50%"
+                      labelLine={false}
+                      label={({ name, percent }) => `${name} ${(percent * 100).toFixed(0)}%`}
+                      outerRadius={80}
+                      fill="#8884d8"
+                      dataKey="count"
+                    >
+                      {userRoleChartData.map((entry, index) => (
+                        <Cell key={`cell-${index}`} fill={entry.fill} />
+                      ))}
+                    </Pie>
+                    <ChartTooltip content={<ChartTooltipContent />} />
+                  </PieChart>
+                </ResponsiveContainer>
+              </ChartContainer>
             ) : (
               <p className="text-center text-muted-foreground">No user data available</p>
             )}
@@ -222,14 +251,17 @@ export default function AdminCharts() {
           </CardHeader>
           <CardContent>
             {attendanceChartData.length > 0 ? (
-              <Chart
-                data={attendanceChartData}
-                chartConfig={attendanceChartConfig}
-                chartType="bar"
-                height={300}
-                showLegend
-                showTooltip
-              />
+              <ChartContainer config={attendanceChartConfig} className="h-[300px]">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={attendanceChartData}>
+                    <CartesianGrid strokeDasharray="3 3" />
+                    <XAxis dataKey="status" />
+                    <YAxis />
+                    <ChartTooltip content={<ChartTooltipContent />} />
+                    <Bar dataKey="count" fill="var(--color-count)" />
+                  </BarChart>
+                </ResponsiveContainer>
+              </ChartContainer>
             ) : (
               <p className="text-center text-muted-foreground">No attendance data available</p>
             )}
@@ -244,14 +276,17 @@ export default function AdminCharts() {
         </CardHeader>
         <CardContent>
           {departmentSchoolChartData.length > 0 ? (
-            <Chart
-              data={departmentSchoolChartData}
-              chartConfig={departmentSchoolChartConfig}
-              chartType="bar"
-              height={400}
-              showTooltip
-              showLegend
-            />
+            <ChartContainer config={departmentSchoolChartConfig} className="h-[400px]">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={departmentSchoolChartData}>
+                  <CartesianGrid strokeDasharray="3 3" />
+                  <XAxis dataKey="school" />
+                  <YAxis />
+                  <ChartTooltip content={<ChartTooltipContent />} />
+                  <Bar dataKey="count" fill="var(--color-count)" />
+                </BarChart>
+              </ResponsiveContainer>
+            </ChartContainer>
           ) : (
             <p className="text-center text-muted-foreground">No department data available</p>
           )}

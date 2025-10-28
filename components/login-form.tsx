@@ -4,7 +4,7 @@ import { useState } from "react"
 import { useRouter } from "next/navigation"
 import { useForm } from "react-hook-form"
 
-import { loginUser } from "@/lib/firebase-auth"
+import { loginUserWithOTP } from "@/lib/firebase-auth"
 import { Button } from "@/components/ui/button"
 import { Form, FormControl, FormField, FormItem, FormLabel, FormMessage } from "@/components/ui/form"
 import { Input } from "@/components/ui/input"
@@ -44,7 +44,7 @@ export default function LoginForm() {
 
   async function onSubmit(values: FormData) {
     const errors = validateForm(values)
-    
+
     if (Object.keys(errors).length > 0) {
       // Set form errors
       Object.entries(errors).forEach(([field, message]) => {
@@ -55,12 +55,11 @@ export default function LoginForm() {
 
     setLoading(true)
     try {
-      await loginUser(values.email, values.password)
-      toast({
-        title: "Login Successful",
-        description: "You have been logged in successfully.",
-      })
-      router.push("/dashboard")
+      const result = await loginUserWithOTP(values.email, values.password)
+      if (result.requiresOTP) {
+        // Redirect to OTP verification page
+        router.push(`/verify-otp?email=${encodeURIComponent(values.email)}`)
+      }
     } catch (error: any) {
       toast({
         title: "Login Failed",
@@ -77,6 +76,12 @@ export default function LoginForm() {
       <div className="w-full max-w-md space-y-8">
         <div className="rounded-xl bg-white p-8 card-shadow">
           <div className="text-center">
+            <div className="mb-6">
+              <h1 className="text-4xl font-bold tracking-tight text-blue-600 mb-2">
+                HIMS Attendance Management System
+              </h1>
+              <p className="text-lg text-gray-600">Comprehensive attendance tracking for educational institutions</p>
+            </div>
             <h2 className="text-3xl font-bold tracking-tight text-gray-900 mb-2">
               Sign in to your account
             </h2>

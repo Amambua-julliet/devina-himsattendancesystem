@@ -4,20 +4,17 @@ import { CardDescription } from "@/components/ui/card"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import {
   ChartContainer,
+  ChartTooltip,
   ChartTooltipContent,
   type ChartConfig,
-  ChartLegendContent,
 } from "@/components/ui/chart"
 
 import {
   Bar,
   BarChart,
-  ResponsiveContainer,
   XAxis,
   YAxis,
   CartesianGrid,
-  Tooltip,
-  Legend,
 } from "recharts"
 
 const chartData = [
@@ -29,7 +26,7 @@ const chartData = [
   { month: "June", desktop: 214, mobile: 140 },
 ]
 
-const chartConfig: ChartConfig = {
+const chartConfig = {
   desktop: {
     label: "Present",
     color: "hsl(var(--chart-1))",
@@ -38,41 +35,35 @@ const chartConfig: ChartConfig = {
     label: "Absent",
     color: "hsl(var(--chart-2))",
   },
-}
+} satisfies ChartConfig
 
 export default function AttendanceCharts() {
   return (
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
       {/* Monthly Attendance Overview Bar Chart */}
-      <Card className="shadow-lg border-blue-100">
+      <Card className="shadow-lg border-blue-100 bg-gradient-to-br from-blue-50 to-indigo-50">
         <CardHeader>
           <CardTitle className="text-blue-900">Attendance Overview</CardTitle>
           <CardDescription className="text-blue-700">
-            Monthly attendance data for desktop and mobile.
+            Monthly attendance data for present and absent students.
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <ChartContainer config={chartConfig} className="h-[300px]">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart accessibilityLayer data={chartData}>
-                <CartesianGrid vertical={false} />
-                <XAxis
-                  dataKey="month"
-                  tickLine={false}
-                  tickMargin={10}
-                  axisLine={false}
-                  tickFormatter={(value) => value.slice(0, 3)}
-                />
-                <YAxis />
-                <Tooltip
-                  cursor={false}
-                
-                />
-                <Legend content={<ChartLegendContent />} />
-                <Bar dataKey="desktop" fill="hsl(var(--chart-1))" radius={4} />
-                <Bar dataKey="mobile" fill="hsl(var(--chart-2))" radius={4} />
-              </BarChart>
-            </ResponsiveContainer>
+          <ChartContainer config={chartConfig}>
+            <BarChart accessibilityLayer data={chartData}>
+              <CartesianGrid vertical={false} />
+              <XAxis
+                dataKey="month"
+                tickLine={false}
+                tickMargin={10}
+                axisLine={false}
+                tickFormatter={(value) => value.slice(0, 3)}
+              />
+              <YAxis />
+              <ChartTooltip content={<ChartTooltipContent />} />
+              <Bar dataKey="desktop" fill="var(--color-desktop)" radius={4} />
+              <Bar dataKey="mobile" fill="var(--color-mobile)" radius={4} />
+            </BarChart>
           </ChartContainer>
         </CardContent>
       </Card>

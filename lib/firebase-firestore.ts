@@ -13,7 +13,7 @@ import {
   setDoc,
 } from "firebase/firestore"
 import { db } from "./firebase-config"
-import type { UserProfile, School, Department, Course, AttendanceRecord, Semester } from "@/types/user"
+import type { UserProfile, School, Department, Level, Course, AttendanceRecord, Semester } from "@/types/user"
 
 // Utility to convert Firestore Timestamp to JavaScript Date
 export function formatTimestampToDate(timestamp: any): Date {
@@ -274,21 +274,115 @@ export async function getAllDepartments(): Promise<Department[]> {
   return departmentList
 }
 
+// --- Level Management ---
+export async function addLevel(name: string, schoolId: string): Promise<Level> {
+  const levelsCol = collection(db, "levels")
+  const newLevel: Omit<Level, "id"> = {
+    name,
+    schoolId,
+    createdAt: serverTimestamp() as any,
+    updatedAt: serverTimestamp() as any,
+  }
+  const docRef = await addDoc(levelsCol, newLevel)
+  return {
+    ...newLevel,
+    createdAt: formatTimestampToDate(newLevel.createdAt as any),
+    updatedAt: formatTimestampToDate(newLevel.updatedAt as any),
+    id: docRef.id,
+  } as Level
+}
+
+export async function getLevelById(id: string): Promise<Level | null> {
+  const docRef = doc(db, "levels", id)
+  const docSnap = await getDoc(docRef)
+  if (docSnap.exists()) {
+    const data = docSnap.data() as Omit<Level, "createdAt" | "updatedAt"> & {
+      createdAt: Timestamp
+      updatedAt: Timestamp
+    }
+    return {
+      ...data,
+      id: docSnap.id,
+      createdAt: formatTimestampToDate(data.createdAt),
+      updatedAt: formatTimestampToDate(data.updatedAt),
+    } as Level
+  }
+  return null
+}
+
+export async function updateLevel(id: string, data: Partial<Omit<Level, "id" | "createdAt">>): Promise<void> {
+  const levelRef = doc(db, "levels", id)
+  await updateDoc(levelRef, { ...data, updatedAt: serverTimestamp() })
+}
+
+export async function deleteLevel(id: string): Promise<void> {
+  const levelRef = doc(db, "levels", id)
+  await deleteDoc(levelRef)
+}
+
+export async function getLevelsBySchool(schoolId: string): Promise<Level[]> {
+  const q = query(collection(db, "levels"), where("schoolId", "==", schoolId))
+  const querySnapshot = await getDocs(q)
+  const levelList = querySnapshot.docs.map((doc) => {
+    const data = doc.data() as Omit<Level, "createdAt" | "updatedAt"> & {
+      createdAt: Timestamp
+      updatedAt: Timestamp
+    }
+    return {
+      ...data,
+      id: doc.id,
+      createdAt: formatTimestampToDate(data.createdAt),
+      updatedAt: formatTimestampToDate(data.updatedAt),
+    } as Level
+  })
+  return levelList
+}
+
+export async function getAllLevels(): Promise<Level[]> {
+  const levelsCol = collection(db, "levels")
+  const levelSnapshot = await getDocs(levelsCol)
+  const levelList = levelSnapshot.docs.map((doc) => {
+    const data = doc.data() as Omit<Level, "createdAt" | "updatedAt"> & {
+      createdAt: Timestamp
+      updatedAt: Timestamp
+    }
+    return {
+      ...data,
+      createdAt: formatTimestampToDate(data.createdAt),
+      updatedAt: formatTimestampToDate(data.updatedAt),
+      id: doc.id,
+    } as Level
+  })
+  return levelList
+}
+
 // --- Course Management ---
 export async function addCourse(
   name: string,
+  schoolId: string,
+  schoolName: string,
   departmentId: string,
+  departmentName: string,
+  levelId: string,
+  levelName: string,
   teacherId: string,
+  teacherName: string,
   students: string[] = [],
-  semester: Semester, // Added semester parameter
+  semester: Semester,
 ): Promise<Course> {
   const coursesCol = collection(db, "courses")
   const newCourse: Omit<Course, "id"> = {
     name,
+    schoolId,
+    schoolName,
     departmentId,
+    departmentName,
+    levelId,
+    levelName,
     teacherId,
+    teacherName,
     students,
-    semester, // Added semester
+    semester,
     createdAt: serverTimestamp() as any,
     updatedAt: serverTimestamp() as any,
   }
@@ -331,6 +425,42 @@ export async function deleteCourse(id: string): Promise<void> {
 
 export async function getCoursesByDepartment(departmentId: string): Promise<Course[]> {
   const q = query(collection(db, "courses"), where("departmentId", "==", departmentId))
+  const querySnapshot = await getDocs(q)
+  const courseList = querySnapshot.docs.map((doc) => {
+    const data = doc.data() as Omit<Course, "createdAt" | "updatedAt"> & {
+      createdAt: Timestamp
+      updatedAt: Timestamp
+    }
+    return {
+      ...data,
+      id: doc.id,
+      createdAt: formatTimestampToDate(data.createdAt),
+      updatedAt: formatTimestampToDate(data.updatedAt),
+    } as Course
+  })
+  return courseList
+}
+
+export async function getCoursesBySchool(schoolId: string): Promise<Course[]> {
+  const q = query(collection(db, "courses"), where("schoolId", "==", schoolId))
+  const querySnapshot = await getDocs(q)
+  const courseList = querySnapshot.docs.map((doc) => {
+    const data = doc.data() as Omit<Course, "createdAt" | "updatedAt"> & {
+      createdAt: Timestamp
+      updatedAt: Timestamp
+    }
+    return {
+      ...data,
+      id: doc.id,
+      createdAt: formatTimestampToDate(data.createdAt),
+      updatedAt: formatTimestampToDate(data.updatedAt),
+    } as Course
+  })
+  return courseList
+}
+
+export async function getCoursesByLevel(levelId: string): Promise<Course[]> {
+  const q = query(collection(db, "courses"), where("levelId", "==", levelId))
   const querySnapshot = await getDocs(q)
   const courseList = querySnapshot.docs.map((doc) => {
     const data = doc.data() as Omit<Course, "createdAt" | "updatedAt"> & {

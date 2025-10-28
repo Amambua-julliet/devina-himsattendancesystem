@@ -36,5 +36,10 @@ service cloud.firestore {
       allow read: if request.auth != null;
       allow create, update, delete: if get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'teacher' && request.resource.data.teacherId == request.auth.uid;
     }
+
+    // Allow authenticated users to read/write OTPs for their own email
+    match /otps/{otpId} {
+      allow read, write: if request.auth != null && request.resource.data.email == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.email;
+    }
   }
 }

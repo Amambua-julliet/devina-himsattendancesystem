@@ -78,6 +78,12 @@ export default function SignupForm() {
       <div className="w-full max-w-md space-y-8">
         <div className="rounded-xl bg-white p-8 card-shadow">
           <div className="text-center">
+            <div className="mb-6">
+              <h1 className="text-4xl font-bold tracking-tight text-blue-600 mb-2">
+                HIMS Attendance Management System
+              </h1>
+              <p className="text-lg text-gray-600">Comprehensive attendance tracking for educational institutions</p>
+            </div>
             <h2 className="text-3xl font-bold tracking-tight text-gray-900 mb-2">
               Create your account
             </h2>

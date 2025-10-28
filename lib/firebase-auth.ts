@@ -14,10 +14,21 @@ import {
   setDoc,
   serverTimestamp,
   Timestamp,
+  collection,
+  addDoc,
+  query,
+  where,
+  orderBy,
+  limit,
+  getDocs,
+  deleteDoc,
 } from "firebase/firestore"
 
 import { auth, db } from "./firebase-config"
-import type { UserProfile, UserRole } from "@/types/user"
+import type { UserProfile } from "@/types/user"
+import { sendOTPEmail } from "./email-service"
+
+type UserRole = "student" | "teacher" | "monitor" | "admin" | "attendance_monitor" | "class_delegate"
 
 // Helper to generate a matricule number
 function generateMatriculeNumber(role: UserRole): string {
@@ -151,6 +162,141 @@ export async function resetPassword(email: string): Promise<void> {
     await sendPasswordResetEmail(auth, email)
   } catch (error: any) {
     console.error("Error sending password reset email:", error)
+    throw error
+  }
+}
+
+// Generate OTP
+function generateOTP(): string {
+  return Math.floor(100000 + Math.random() * 900000).toString()
+}
+
+// Send OTP via email (using Firebase Functions or external service)
+export async function sendOTP(email: string): Promise<string> {
+  try {
+    const otp = generateOTP()
+    const expiresAt = new Date(Date.now() + 10 * 60 * 1000) // 10 minutes
+
+    // Store OTP in Firestore
+    await addDoc(collection(db, "otps"), {
+      email,
+      otp,
+      expiresAt: Timestamp.fromDate(expiresAt),
+      used: false,
+      createdAt: serverTimestamp(),
+    })
+
+    // Send OTP via email using API route
+    try {
+      console.log('Attempting to send OTP email to:', email)
+
+      const response = await fetch('/api/send-otp-email', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ email, otp }),
+      })
+
+      if (!response.ok) {
+        const errorData = await response.json()
+        throw new Error(errorData.error || 'Failed to send email')
+      }
+
+      const result = await response.json()
+      console.log(`OTP sent successfully to ${email}`)
+    } catch (emailError: any) {
+      console.error('Failed to send OTP email:', emailError)
+      // For demo purposes, still log the OTP if email fails
+      console.log(`OTP for ${email}: ${otp} (Email failed, check console)`)
+      throw new Error(`Failed to send verification email: ${emailError.message}`)
+    }
+
+    return otp
+  } catch (error: any) {
+    console.error("Error sending OTP:", error)
+    throw new Error("Failed to send verification code")
+  }
+}
+
+// Verify OTP
+export async function verifyOTP(email: string, otp: string): Promise<boolean> {
+  try {
+    const now = new Date()
+    const q = query(
+      collection(db, "otps"),
+      where("email", "==", email),
+      where("otp", "==", otp),
+      where("used", "==", false),
+      orderBy("createdAt", "desc"),
+      limit(1)
+    )
+
+    const snapshot = await getDocs(q)
+
+    if (snapshot.empty) {
+      throw new Error("Invalid verification code")
+    }
+
+    const otpDoc = snapshot.docs[0]
+    const otpData = otpDoc.data()
+
+    if (otpData.expiresAt.toDate() < now) {
+      throw new Error("Verification code has expired")
+    }
+
+    // Mark OTP as used
+    await setDoc(otpDoc.ref, { used: true }, { merge: true })
+
+    return true
+  } catch (error: any) {
+    console.error("Error verifying OTP:", error)
+    throw error
+  }
+}
+
+// Resend OTP
+export async function resendOTP(email: string): Promise<string> {
+  try {
+    // Clean up expired OTPs first
+    const now = new Date()
+    const expiredOtpsQuery = query(
+      collection(db, "otps"),
+      where("expiresAt", "<", Timestamp.fromDate(now))
+    )
+    const expiredSnapshot = await getDocs(expiredOtpsQuery)
+    expiredSnapshot.docs.forEach(doc => deleteDoc(doc.ref))
+
+    // Send new OTP
+    return await sendOTP(email)
+  } catch (error: any) {
+    console.error("Error resending OTP:", error)
+    throw error
+  }
+}
+
+// Enhanced login with OTP
+export async function loginUserWithOTP(email: string, password: string): Promise<{ user: UserProfile; requiresOTP: boolean }> {
+  try {
+    const userCredential = await signInWithEmailAndPassword(auth, email, password)
+    const user = userCredential.user
+
+    if (user) {
+      const userProfile = await getUserProfile(user.uid)
+      if (!userProfile) throw new Error("User profile not found.")
+
+      // Send OTP for 2FA
+      await sendOTP(email)
+
+      return {
+        user: userProfile,
+        requiresOTP: true
+      }
+    }
+
+    throw new Error("Login failed.")
+  } catch (error: any) {
+    console.error("Error logging in:", error)
     throw error
   }
 }

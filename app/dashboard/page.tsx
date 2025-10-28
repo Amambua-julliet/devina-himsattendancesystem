@@ -31,13 +31,18 @@ export default function DashboardPage() {
 
   const [activeTab, setActiveTab] = useState<string | null>(null)
 
+  const isValidRole = (role: string): boolean => {
+    const validRoles = ["admin", "teacher", "attendance_monitor", "class_delegate", "student"]
+    return validRoles.includes(role)
+  }
+
   useEffect(() => {
     if (!authLoading) {
       const tab = searchParams.get("tab")
-      if (tab) {
+      if (tab && isValidRole(tab)) {
         setActiveTab(tab)
       } else if (userProfile) {
-        // Default to user's role if no tab is specified
+        // Default to user's role if no tab is specified or invalid tab
         setActiveTab(userProfile.role)
       } else {
         router.push("/login")
@@ -87,7 +92,24 @@ export default function DashboardPage() {
       case "student":
         return userProfile?.role === "student" ? <StudentDashboard /> : <AccessDenied />
       default:
-        return <RoleNotRecognized />
+        return userProfile ? renderDashboardForRole(userProfile.role) : <AccessDenied />
+    }
+  }
+
+  const renderDashboardForRole = (role: string) => {
+    switch (role) {
+      case "admin":
+        return <AdminDashboard />
+      case "teacher":
+        return <TeacherDashboard />
+      case "attendance_monitor":
+        return <AttendanceMonitorDashboard />
+      case "class_delegate":
+        return <ClassDelegateDashboard />
+      case "student":
+        return <StudentDashboard />
+      default:
+        return <AccessDenied />
     }
   }
 
@@ -167,18 +189,3 @@ function AccessDenied() {
   )
 }
 
-function RoleNotRecognized() {
-  return (
-    <div className="flex items-center justify-center min-h-[400px]">
-      <div className="text-center">
-        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-yellow-100 mb-4">
-          <svg className="h-6 w-6 text-yellow-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-2.5L13.732 4c-.77-.833-1.964-.833-2.732 0L3.732 16.5c-.77.833.192 2.5 1.732 2.5z" />
-          </svg>
-        </div>
-        <h3 className="text-lg font-medium text-gray-900 mb-2">Role Not Recognized</h3>
-        <p className="text-gray-600">Please select a valid dashboard or contact your administrator.</p>
-      </div>
-    </div>
-  )
-}

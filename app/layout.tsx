@@ -9,8 +9,8 @@ import { AuthProvider } from "@/hooks/use-auth"
 const inter = Inter({ subsets: ["latin"] })
 
 export const metadata: Metadata = {
-  title: "Attendance System",
-  description: "A comprehensive attendance management system",
+  title: "HIMS Attendance Management System",
+  description: "A comprehensive attendance management system for educational institutions",
   generator: 'v0.dev'
 }
 

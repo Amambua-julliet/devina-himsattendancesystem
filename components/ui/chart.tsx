@@ -1,151 +1,259 @@
 "use client"
 
 import * as React from "react"
-import {
-  CartesianGrid,
-  Line,
-  LineChart,
-  Bar,
-  BarChart,
-  Area,
-  AreaChart,
-  PieChart,
-  Pie,
-  Cell,
-  ResponsiveContainer,
-  XAxis,
-  YAxis,
-  Tooltip,
-  Legend,
-} from "recharts"
+import * as RechartsPrimitive from "recharts"
 
-// Flexible ChartConfig type
-export type ChartConfig = Record<
+import { cn } from "@/lib/utils"
+
+const THEMES = { light: "", dark: ".dark" } as const
+
+type ChartConfig = Record<
   string,
   {
-    label: string
-    color?: string
-  }
+    label?: React.ReactNode
+    icon?: React.ComponentType
+  } & (
+    | { color?: string; theme?: never }
+    | { color?: never; theme: Record<keyof typeof THEMES, string> }
+  )
 >
 
-// Optional default config
-export const chartConfig: ChartConfig = {
-  desktop: {
-    label: "Desktop",
-    color: "hsl(var(--chart-1))",
-  },
-  mobile: {
-    label: "Mobile",
-    color: "hsl(var(--chart-2))",
-  },
+type ChartContainerProps = React.ComponentProps<"div"> & {
+  config: ChartConfig
+  children: React.ComponentProps<typeof RechartsPrimitive.ResponsiveContainer>["children"]
 }
 
-// Optional wrappers (for styling or extensions)
-export function ChartContainer({
-  config,
-  className,
-  children,
-}: {
-  config: ChartConfig
-  className?: string
-  children: React.ReactNode
-}) {
+const ChartContainer = React.forwardRef<
+  HTMLDivElement,
+  ChartContainerProps
+>(({ id, className, children, config, ...props }, ref) => {
+  const uniqueId = React.useId()
+  const chartId = `chart-${id || uniqueId.replace(/:/g, "")}`
+
   return (
-    <div className={className} style={{ minHeight: 200, width: "100%" }}>
-      {children}
+    <div
+      data-chart={chartId}
+      ref={ref}
+      className={cn(
+        "flex aspect-video justify-center text-xs [&_.recharts-cartesian-axis-tick_text]:fill-muted-foreground [&_.recharts-cartesian-grid_line[stroke='#ccc']]:stroke-border/50 [&_.recharts-curve.recharts-tooltip-cursor]:stroke-border [&_.recharts-dot[stroke='#fff']]:stroke-transparent [&_.recharts-layer]:outline-none [&_.recharts-polar-grid_[stroke='#ccc']]:stroke-border [&_.recharts-radial-bar-background-sector]:fill-muted [&_.recharts-rectangle.recharts-tooltip-cursor]:fill-muted [&_.recharts-reference-line_[stroke='#ccc']]:stroke-border [&_.recharts-sector[stroke='#fff']]:stroke-transparent [&_.recharts-sector]:outline-none [&_.recharts-surface]:outline-none",
+        className
+      )}
+      {...props}
+    >
+      <ChartStyle id={chartId} config={config} />
+      <RechartsPrimitive.ResponsiveContainer>
+        {children}
+      </RechartsPrimitive.ResponsiveContainer>
     </div>
   )
-}
+})
+ChartContainer.displayName = "Chart"
 
-export function ChartLegendContent() {
-  return null
-}
+const ChartStyle = ({ id, config }: { id: string; config: ChartConfig }) => {
+  const colorConfig = Object.entries(config).filter(
+    ([_, config]) => config.theme || config.color
+  )
 
-export function ChartTooltipContent() {
-  return null
-}
-
-// ✅ Main reusable Chart component
-export function Chart({
-  data,
-  chartConfig,
-  chartType = "bar",
-  height = 300,
-  showLegend = true,
-  showTooltip = true,
-}: {
-  data: any[]
-  chartConfig: ChartConfig
-  chartType?: "bar" | "line" | "area" | "pie"
-  height?: number
-  showLegend?: boolean
-  showTooltip?: boolean
-}) {
-  const keys = Object.keys(chartConfig)
-
-  // Handle Pie chart separately
-  if (chartType === "pie") {
-    const nameKey = Object.keys(data[0]).find((k) => k !== "count") || "name"
-
-    return (
-      <ResponsiveContainer width="100%" height={height}>
-        <PieChart>
-          <Pie
-            data={data}
-            dataKey="count"
-            nameKey={nameKey}
-            cx="50%"
-            cy="50%"
-            outerRadius={100}
-            label
-          >
-            {data.map((entry, index) => (
-              <Cell
-                key={`cell-${index}`}
-                fill={entry.fill || chartConfig[entry[nameKey]]?.color || "#8884d8"}
-              />
-            ))}
-          </Pie>
-          {showTooltip && <Tooltip />}
-          {showLegend && <Legend />}
-        </PieChart>
-      </ResponsiveContainer>
-    )
+  if (!colorConfig.length) {
+    return null
   }
-
-  // Other chart types: bar, line, area
-  const commonProps = {
-    data,
-    children: (
-      <>
-        <CartesianGrid vertical={false} />
-        <XAxis dataKey={Object.keys(data[0])[0]} />
-        <YAxis />
-        {showTooltip && <Tooltip content={<ChartTooltipContent />} />}
-        {showLegend && <Legend content={<ChartLegendContent />} />}
-        {keys.map((key) => {
-          const color = chartConfig[key]?.color || "#8884d8"
-          if (chartType === "bar") {
-            return <Bar key={key} dataKey={key} fill={color} />
-          }
-          if (chartType === "line") {
-            return <Line key={key} dataKey={key} stroke={color} />
-          }
-          if (chartType === "area") {
-            return <Area key={key} dataKey={key} stroke={color} fill={color} />
-          }
-          return null
-        })}
-      </>
-    ),
-  }
-
-  const ChartComponent =
-    chartType === "bar" ? BarChart : chartType === "line" ? LineChart : AreaChart
 
   return (
-    <ResponsiveContainer width="100%" height={height}>
-      <ChartComponent {...commonProps}>{commonProps.children}</ChartComponent>
-    </ResponsiveContainer>
+    <style
+      dangerouslySetInnerHTML={{
+        __html: Object.entries(THEMES)
+          .map(
+            ([theme, prefix]) => `
+${prefix} [data-chart=${id}] {
+${colorConfig
+  .map(([key, itemConfig]) => {
+    const color =
+      itemConfig.theme?.[theme as keyof typeof itemConfig.theme] ||
+      itemConfig.color
+    return color ? `  --color-${key}: ${color};` : null
+  })
+  .join("\n")}
+}
+`
+          )
+          .join("\n"),
+      }}
+    />
   )
+}
+
+const ChartTooltip = RechartsPrimitive.Tooltip
+
+const ChartTooltipContent = React.forwardRef<
+  HTMLDivElement,
+  React.ComponentProps<typeof RechartsPrimitive.Tooltip> &
+    React.ComponentProps<"div"> & {
+      hideLabel?: boolean
+      hideIndicator?: boolean
+      indicator?: "line" | "dot" | "dashed"
+      nameKey?: string
+      labelKey?: string
+    }
+>(
+  (
+    {
+      active,
+      payload,
+      label,
+      indicator = "dot",
+      hideLabel = false,
+      hideIndicator = false,
+      className,
+      color,
+      nameKey,
+      labelKey,
+    },
+    ref
+  ) => {
+    const tooltipLabel = React.useMemo(() => {
+      if (hideLabel || !payload?.length) {
+        return null
+      }
+
+      const [item] = payload
+      const key = `${labelKey || item.dataKey || item.name || label}`
+      const itemConfig = item.payload?.chartConfig?.[key]
+
+      return (
+        <div className="font-medium text-foreground">
+          {itemConfig?.label || key}
+        </div>
+      )
+    }, [label, payload, hideLabel, labelKey])
+
+    if (!active || !payload?.length) {
+      return null
+    }
+
+    return (
+      <div
+        ref={ref}
+        className={cn(
+          "grid min-w-[8rem] items-start gap-1.5 rounded-lg border border-border/50 bg-background px-2.5 py-1.5 text-xs shadow-xl",
+          className
+        )}
+      >
+        {!hideLabel && tooltipLabel}
+        <div className="grid gap-1.5">
+          {payload.map((item, index) => {
+            const key = `${nameKey || item.name || item.dataKey || "value"}`
+            const itemConfig = item.payload?.chartConfig?.[key]
+            const indicatorColor = color || item.payload?.fill || item.color
+
+            return (
+              <div
+                key={item.dataKey}
+                className={cn(
+                  "flex w-full flex-wrap items-stretch gap-2 [&>svg]:h-2.5 [&>svg]:w-2.5 [&>svg]:text-muted-foreground",
+                  indicator === "dot" && "items-center"
+                )}
+              >
+                {!hideIndicator && (
+                  <div
+                    className={cn(
+                      "shrink-0 rounded-[2px] border-[--color-border] bg-[--color-bg]",
+                      {
+                        "w-2.5 h-2.5": indicator === "dot",
+                        "w-1 flex-1": indicator === "line",
+                        "w-0 border-l-2 border-dashed bg-transparent":
+                          indicator === "dashed",
+                        "my-0.5": indicator !== "dot",
+                      }
+                    )}
+                    style={
+                      {
+                        "--color-bg": indicatorColor,
+                        "--color-border": indicatorColor,
+                      } as React.CSSProperties
+                    }
+                  />
+                )}
+                <div className="flex flex-1 justify-between leading-none">
+                  <div className="grid gap-1.5">
+                    <span className="text-muted-foreground">
+                      {itemConfig?.label || key}
+                    </span>
+                    {item.payload?.[key] && (
+                      <span className="font-mono font-medium tabular-nums text-foreground">
+                        {item.payload[key]}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )
+          })}
+        </div>
+      </div>
+    )
+  }
+)
+ChartTooltipContent.displayName = "ChartTooltipContent"
+
+const ChartLegend = RechartsPrimitive.Legend
+
+const ChartLegendContent = React.forwardRef<
+  HTMLDivElement,
+  React.ComponentProps<"div"> & {
+    payload?: any[]
+    verticalAlign?: "top" | "middle" | "bottom"
+    hideIcon?: boolean
+    nameKey?: string
+  }
+>(
+  (
+    { className, hideIcon = false, payload, verticalAlign = "bottom", nameKey },
+    ref
+  ) => {
+    if (!payload?.length) {
+      return null
+    }
+
+    return (
+      <div
+        ref={ref}
+        className={cn(
+          "flex items-center justify-center gap-4",
+          verticalAlign === "top" ? "pb-3" : "pt-3",
+          className
+        )}
+      >
+        {payload.map((item) => {
+          const key = `${nameKey || item.dataKey || "value"}`
+
+          return (
+            <div
+              key={item.value}
+              className="flex items-center gap-1.5 [&>svg]:h-3 [&>svg]:w-3 [&>svg]:text-muted-foreground"
+            >
+              {!hideIcon && (
+                <div
+                  className="h-2 w-2 shrink-0 rounded-[2px]"
+                  style={{
+                    backgroundColor: item.color,
+                  }}
+                />
+              )}
+              <span className="text-muted-foreground">{key}</span>
+            </div>
+          )
+        })}
+      </div>
+    )
+  }
+)
+ChartLegendContent.displayName = "ChartLegendContent"
+
+export {
+  ChartContainer,
+  ChartTooltip,
+  ChartTooltipContent,
+  ChartLegend,
+  ChartLegendContent,
+  type ChartConfig,
 }

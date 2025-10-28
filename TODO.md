@@ -1,0 +1,6 @@
+- [ ] Add teacher select dropdown in Filters Section
+- [ ] Update fetchFilteredCourses to handle teacher filtering using getDelegateCoursesByTeacherAndLevel
+- [ ] Enable teacher selector after department is selected
+- [ ] Update useEffect for course filtering to include selectedTeacher
+- [ ] Update clear filters to reset selectedTeacher
+- [ ] Test teacher filtering functionality

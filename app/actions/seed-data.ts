@@ -1,11 +1,12 @@
 "use server"
 
+import { adminDb } from "@/lib/firebase-admin"
 import { db } from "@/lib/firebase-config"
 import { collection, getDocs, doc, serverTimestamp, writeBatch } from "firebase/firestore"
-import type { UserRole, Semester } from "@/types/user"
+import type { Semester } from "@/types/user"
 
 // Helper to generate a matricule number (consistent with firebase-auth)
-function generateMatriculeNumber(role: UserRole, index: number): string {
+function generateMatriculeNumber(role: "student" | "teacher" | "monitor" | "admin", index: number): string {
   const prefix = role === "teacher" ? "T" : "S"
   const date = new Date()
   const year = date.getFullYear().toString()
@@ -115,6 +116,7 @@ export async function seedDatabase() {
 
     const schoolsCol = collection(db, "schools")
     const departmentsCol = collection(db, "departments")
+    const levelsCol = collection(db, "levels")
     const usersCol = collection(db, "users")
     const coursesCol = collection(db, "courses")
 
@@ -161,14 +163,56 @@ export async function seedDatabase() {
     }
     console.log(`Created ${departmentIds.length} departments.`)
 
-    // 3. Create 10 Teachers
+    // 3. Create Levels for each school
+    const levelNames = ["100 Level", "200 Level", "300 Level", "400 Level", "500 Level"]
+    const levelIds: string[] = []
+    
+    for (let i = 0; i < schoolIds.length; i++) {
+      const schoolId = schoolIds[i]
+      
+      for (let j = 0; j < levelNames.length; j++) {
+        const levelName = levelNames[j]
+        const newLevelRef = doc(levelsCol)
+        batch.set(newLevelRef, {
+          name: levelName,
+          schoolId: schoolId,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        })
+        levelIds.push(newLevelRef.id)
+      }
+    }
+    console.log(`Created ${levelIds.length} levels.`)
+
+    // 4. Create 10 Teachers with realistic names and emails
+    const teacherNames = [
+      { name: "John Smith", email: "john.smith@university.edu" },
+      { name: "Maria Rodriguez", email: "m.rodriguez@university.edu" },
+      { name: "David Johnson", email: "d.johnson@university.edu" },
+      { name: "Sarah Chen", email: "s.chen@university.edu" },
+      { name: "Michael Okonkwo", email: "m.okonkwo@university.edu" },
+      { name: "Emily Patel", email: "e.patel@university.edu" },
+      { name: "James Wilson", email: "j.wilson@university.edu" },
+      { name: "Fatima Al-Hassan", email: "f.alhassan@university.edu" },
+      { name: "Robert Kim", email: "r.kim@university.edu" },
+      { name: "Sophia Nguyen", email: "s.nguyen@university.edu" }
+    ];
+
     const teacherUids: string[] = []
-    for (let i = 0; i < 10; i++) {
+    for (let i = 0; i < teacherNames.length; i++) {
       const teacherUid = `teacher_uid_${i + 1}` // Mock UID for seeding
+      const schoolIndex = Math.floor(i / 2) % schoolIds.length // Distribute teachers across schools
+      const schoolId = schoolIds[schoolIndex]
+      const departmentIndex = (schoolIndex * 4 + i) % departmentIds.length
+      const departmentId = departmentIds[departmentIndex]
+
       const teacherProfile = {
-        email: `teacher${i + 1}@example.com`,
-        displayName: `Teacher ${i + 1}`,
-        role: "teacher" as UserRole,
+        email: teacherNames[i].email,
+        displayName: teacherNames[i].name,
+        role: "teacher",
+        schoolId: schoolId,
+        departmentId: departmentId,
+        courseIds: [], // Will be populated when courses are assigned
         matriculeNumber: generateMatriculeNumber("teacher", i),
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
@@ -177,16 +221,39 @@ export async function seedDatabase() {
       batch.set(userRef, teacherProfile)
       teacherUids.push(teacherUid)
     }
-    console.log("Created 10 teachers.")
+    console.log(`Created ${teacherNames.length} teachers.`)
 
-    // 4. Create 10 Students
+    // 5. Create 10 Students with realistic names and emails
+    const studentNames = [
+      { name: "Emma Thompson", email: "e.thompson@university.edu" },
+      { name: "Carlos Mendez", email: "c.mendez@university.edu" },
+      { name: "Aisha Kamara", email: "a.kamara@university.edu" },
+      { name: "Wei Zhang", email: "w.zhang@university.edu" },
+      { name: "Olivia Johnson", email: "o.johnson@university.edu" },
+      { name: "Mohammed Al-Farsi", email: "m.alfarsi@university.edu" },
+      { name: "Priya Sharma", email: "p.sharma@university.edu" },
+      { name: "Daniel Lee", email: "d.lee@university.edu" },
+      { name: "Isabella Garcia", email: "i.garcia@university.edu" },
+      { name: "Kwame Osei", email: "k.osei@university.edu" }
+    ];
+
     const studentUids: string[] = []
-    for (let i = 0; i < 10; i++) {
+    for (let i = 0; i < studentNames.length; i++) {
       const studentUid = `student_uid_${i + 1}` // Mock UID for seeding
+      const schoolIndex = Math.floor(i / 2) % schoolIds.length // Distribute students across schools
+      const schoolId = schoolIds[schoolIndex]
+      const departmentIndex = (schoolIndex * 4 + i) % departmentIds.length
+      const departmentId = departmentIds[departmentIndex]
+      const levelIndex = (schoolIndex * 5 + i) % levelIds.length
+      const levelId = levelIds[levelIndex]
+
       const studentProfile = {
-        email: `student${i + 1}@example.com`,
-        displayName: `Student ${i + 1}`,
-        role: "student" as UserRole,
+        email: studentNames[i].email,
+        displayName: studentNames[i].name,
+        role: "student",
+        schoolId: schoolId,
+        departmentId: departmentId,
+        courseIds: [], // Will be populated when courses are assigned
         matriculeNumber: generateMatriculeNumber("student", i),
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
@@ -195,22 +262,43 @@ export async function seedDatabase() {
       batch.set(userRef, studentProfile)
       studentUids.push(studentUid)
     }
-    console.log("Created 10 students.")
+    console.log(`Created ${studentNames.length} students.`)
 
-    // 5. Create 10 Courses, assign teachers and students, and semesters
-    const semesters: Semester[] = ["First Semester", "Second Semester"]
+    // 6. Create 10 Courses, assign teachers and students, and semesters
+    const semesters: Semester[] = ["First", "Second"]
     for (let i = 0; i < 10; i++) {
       const courseName = `Course ${i + 1}`
-      const departmentId = departmentIds[i % departmentIds.length] // Assign to departments cyclically
-      const teacherId = teacherUids[i % teacherUids.length] // Assign to teachers cyclically
+      const schoolIndex = Math.floor(i / 2) % schoolIds.length // Distribute courses across schools
+      const schoolId = schoolIds[schoolIndex]
+      const schoolName = UNIVERSITY_SCHOOLS[schoolIndex].name
+      
+      const departmentIndex = (schoolIndex * 4 + i) % departmentIds.length
+      const departmentId = departmentIds[departmentIndex]
+      // Calculate the actual department name based on the school and department indices
+      const departmentName = UNIVERSITY_SCHOOLS[schoolIndex].departments[departmentIndex % 4]
+      
+      const levelIndex = (schoolIndex * 5 + i) % levelIds.length
+      const levelId = levelIds[levelIndex]
+      const levelName = levelNames[levelIndex % levelNames.length]
+      
+      const teacherIndex = i % teacherUids.length
+      const teacherId = teacherUids[teacherIndex]
+      const teacherName = teacherNames[teacherIndex].name
+      
       const assignedStudents = studentUids.slice(i, i + 3) // Assign 3 students per course (cyclically)
       const semester = semesters[i % semesters.length] // Assign semesters cyclically
 
       const newCourseRef = doc(coursesCol)
       batch.set(newCourseRef, {
         name: courseName,
+        schoolId: schoolId,
+        schoolName: schoolName,
         departmentId: departmentId,
+        departmentName: departmentName,
+        levelId: levelId,
+        levelName: levelName,
         teacherId: teacherId,
+        teacherName: teacherName,
         students: assignedStudents,
         semester: semester,
         createdAt: serverTimestamp(),

@@ -19,7 +19,6 @@ if (!admin.apps.length) {
         clientEmail: serviceAccount.client_email,
         privateKey: serviceAccount.private_key.replace(/\\n/g, '\n'),
       }),
-      databaseURL: process.env.NEXT_PUBLIC_FIREBASE_DATABASE_URL,
     });
 
     console.log("✅ Firebase Admin initialized successfully");
